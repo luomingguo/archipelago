@@ -1,219 +1,560 @@
 ---
-title: '现代 SQL 与高级查询'
+title: 'SQL II'
 type: lecture
 lecture: 2
-tags: [modern-sql, window-functions, common-table-expressions, query-syntax]
+tags: [modern-sql, window-functions, relational-algebra, query-rewrite]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
 
-# Lec 2 现代 SQL 与高级查询
+# Lec 2 SQL II
 
-## TL;DR
 
-- 早期层次模型（IMS）与网状模型（CODASYL）将应用程序逻辑与物理指针、存储路径深度耦合，缺乏数据独立性。
-- Codd 关系模型通过声明式抽象彻底解耦物理存储（物理独立性）与逻辑结构（逻辑独立性）。
-- 关系代数等价性规则（Relational Identities）为声明式 SQL 编译提供了数学基石，使得谓词下推与连接重排序成为自动优化可能。
-- 视图（Views）作为虚拟表，既是实现逻辑数据独立性的核心工具，也是企业级细粒度安全访问控制与多租户隔离的防线。
-- 现代数据库系统运维结合基于角色的访问控制（RBAC）、资源组隔离与统计信息分析（`ANALYZE`）维持生产集群稳定运行。
 
-## 架构演进与核心洞察
 
-::: insight 声明式语言与双重数据独立性的划时代革命
-在 1970 年以前，程序员要查询“某个动物饲养在哪个笼舍”，必须在 COBOL 或 PL/1 代码中手写遍历磁带与磁盘指针的底层跳转循环（如 IMS 的 `GET UNIQUE`、`GET NEXT`）。一旦存储管理员为了提升性能在磁盘上调整了索引或增删了字段，所有上层业务代码全部崩溃报废。
-Codd 提出关系模型的革命性本质在于**双重数据独立性**：
-1. **物理数据独立性（Physical Data Independence）**：底层数据是在 B+ 树、堆文件还是哈希桶中，是否按某列排序，对上层 SQL 完全透明；
-2. **逻辑数据独立性（Logical Data Independence）**：通过视图（Views）机制，底层表结构的合并、拆分或模式变更对终端应用完全透明。
-程序员只需用声明式 SQL 描述“想要什么（What）”，而不是“如何去取（How）”，将执行策略的繁重负担彻底移交给了数据库内部的查询优化器。
-:::
 
-## 课前阅读与文献研读 (Reading Assignment)
 
-> 本讲官方必读文献。深入剖析层次模型（IMS）与网状模型（CODASYL）在指针遍历中的历史泥潭，理解关系代数封闭性与声明式 SQL 对开发生产力的革命性解放。  
-> 📖 **文献研读入口**：[必读论文精读：What Goes Around Comes Around（数据模型半个世纪的技术轮回）](./paper/what_goes_around_comes_around.md)
 
-## 核心机制与讲义正文
+![扩展版动物园数据库](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695ead864fcb.png)
 
-> [!TIP] **[待补截图]** 建议截取官方课件 Slides 第 2 讲中关于“窗口函数（Window Functions）滑动帧（Frame Specification: ROWS BETWEEN）执行原理图”。此处预留插图空间。
+加入饲养员（红色）和笼子（蓝色）的关系如上所示
 
-> MIT 6.5830 / 6.5831 · Database Systems · 第 2 讲  
-> 核心教材：*Readings in Database Systems* (5th Edition, Red Book)  
-> 经典文献：E. F. Codd (CACM 1970) *`A Relational Model of Data for Large Shared Data Banks`*；Michael Stonebraker (ACM SIGMOD 1975) *`Implementation of Integrity Constraints and Views by Query Modification`*  
-> 配套实验：GoDB (Go-based Database Engine) Lab 1: SQL and Data Catalog
+Schema:
 
-## 1. 历史的教训：早期数据模型的物理绑定泥潭
+- Animals: (aid, name, age, species, acageno)
+- Cages(no, feedtime, bldg)
+- Keepers(id, name)
+- keeps(kid, cageno)
 
-为了深刻理解关系模型与 SQL 的伟大，必须回顾它所推翻的历史前身：IBM IMS（层次模型）与 CODASYL（网状模型）。
+**关系详情：**
 
-```mermaid
-flowchart TD
-    subgraph IMS["IBM IMS (层次模型 Hierarchical Model, 1960s)"]
-        direction TB
-        Root["根段: Zoo (动物园)"] --> C1["子段: Cages (笼舍)"]
-        C1 --> A1["叶段: Animals (动物)"]
-        NoteIMS["局限: 只能表达严格 1:N 树形层级<br/>无法自然表达 M:N (如饲养员与笼舍)<br/>数据访问强依赖物理指针前序遍历"]
-    end
+- Jane (`Kid=1`) 照看：`Cage1`、`Cage2`
+- Joe (`Kid=2`) 照看：`Cage1`、`Cage2`、`Cage3`
+- Yuan (`Kid=3`) 照看：`Cage2`、`Cage4`
+- Anant (`Kid=4`) 照看：`Cage5`
+- `Cage6`：无人照看
 
-    subgraph CODASYL["CODASYL DBTG (网状模型 Network Model, 1970s)"]
-        direction TB
-        N1["Record: Keepers"] <-->|"指针集 (Set Pointers)"| N2["Record: Cages"]
-        N2 <--> N3["Record: Animals"]
-        NoteNet["局限: 指针网络错综复杂 (Spaghetti Code)<br/>查询代码充斥底层指针导航与游标状态判定"]
-    end
+**笼中的动物：**
+
+- `Cage1`：1. 驼鹿 Mike（Mike the Moose）、2. 长颈鹿 Tianyu（Tianyu the Giraffe）
+- `Cage2`：3. 学生 Sally（Sally the Student）
+- `Cage3`：4. 熊 Barry（Barry the Bear）
+- `Cage4`：5. 乌龟 Turdy（Turdy the Turtle）
+- `Cage5`：6. 水貂 Mork（Mork the Mink）、7. 水獭 Ollie（Ollie the Otter）
+
+示例： **找到 32 号建筑物中的所有笼子**
+
+命令式
+
+```pseudocode
+for each row a in animals:
+	for each row c in cages:
+		if a.acageno = c.no and c.bldg = 32
+			output a
 ```
 
-### 1.1 IBM IMS 与层次模型局限
-
-在 IMS 中，数据被组织为树形结构的“段（Segments）”：
-- **存取强依赖物理遍历**：查询必须通过类似 `GET UNIQUE Zoo`, `GET NEXT WITHIN PARENT Cage` 等过程式命令逐级下潜；
-- **难以表达多对多（M:N）关系**：例如“一个饲养员照料多个笼舍，一个笼舍有多名饲养员”，在树形结构中必须人为引入冗余数据副本，引发严重的更新异常；
-- **零物理独立性**：一旦重构段在磁盘上的链接指针，所有既有应用程序必须重写重编译。
-
-### 1.2 CODASYL 与网状模型危机
-
-CODASYL 通过“系（Set）”的概念引入图结构指针网络，允许一个子记录拥有多个父记录：
-- 程序员必须在代码中维护复杂的“当前位置游标（Current of Run-Unit / Current of Record Type）”；
-- 查询代码充斥着底层指针漫游与状态判断，被称为“指针意大利面（Pointer Spaghetti）”；
-- 系统的正确性极度依赖程序员个人的编程细致程度，维护成本极其高昂。
-
----
-
-## 2. 关系代数等价性与声明式查询重写
-
-关系模型使用集合论与一阶谓词逻辑取代了指针网络。在关系代数中，所有操作的输入是关系，输出依然是关系（**闭包性 Closure Property**）。这一数学性质使得查询优化器能够利用代数等价规则自动重写查询。
-
-### 2.1 核心关系代数等价规则（Relational Identities）
-
-```mermaid
-flowchart LR
-    subgraph Before["未优化的天真执行计划 (Naïve Plan)"]
-        direction TB
-        Cross["全量笛卡尔积 (Cross Product)<br/>Animals ⨉ Cages (产出 1000 万元组!)"] --> Filter["过滤谓词: C.building = 'Building 32'<br/>AND A.cage_id = C.cage_id"]
-    end
-
-    subgraph After["优化器等价重写计划 (Optimized Plan)"]
-        direction TB
-        F1["下推过滤: Cages WHERE building = '32'<br/>(仅剩 10 个元组!)"] --> Join["内连接 (Join on cage_id)<br/>仅需极少 I/O 与内存"]
-        Scan["全表扫描 Animals"] --> Join
-    end
-
-    Before ==>|"关系代数等价变换: 谓词下推 (Pushdown)"| After
-```
-
-1. **选择算子（Selection $\sigma$）级联与交换律**：
-   $$\sigma_{c_1 \land c_2}(R) \equiv \sigma_{c_1}(\sigma_{c_2}(R)) \equiv \sigma_{c_2}(\sigma_{c_1}(R))$$
-2. **选择算子下推到连接（Pushdown Predicates past Joins）**：
-   若谓词 $c$ 仅涉及关系 $R$ 的属性，则：
-   $$\sigma_c(R \bowtie S) \equiv (\sigma_c(R)) \bowtie S$$
-   此规则将原本需要先算庞大连接后再过滤的昂贵计算，转化为先在单表过滤掉 99% 的无关记录，将连接输入数据量压缩数个数量级。
-3. **连接算子结合律与交换律（Join Commutativity & Associativity）**：
-   $$R \bowtie S \equiv S \bowtie R$$
-   $$(R \bowtie S) \bowtie T \equiv R \bowtie (S \bowtie T)$$
-   这使得查询优化器可以在庞大的可能连接树形状（左深树、浓密树）中，自由探索代价最低的最佳定序（Join Ordering）。
-
----
-
-## 3. 视图抽象：逻辑数据独立性与安全沙箱
-
-视图（View）是存储在数据字典中的命名查询，对外呈现为一个虚拟的关系表。
-
-### 3.1 视图消解与查询重写机制（Query Modification）
-
-当客户端向视图发起查询时，数据库内核并不会预先生成临时物理表，而是通过图灵奖得主 Michael Stonebraker 提出的**查询修改（Query Modification / View Unfolding）**技术，将视图定义直接内联并入用户查询的关系代数树中。
-
-这种内联消解不仅消除了临时物化表的磁盘与内存写入开销，更使得全局查询优化器能够将外层查询的过滤条件直接下推到视图底层的扫描算子中，实现跨越视图边界的全局端到端优化。
-
-如下面的代码示例所示，用户面向视图编写的查询，在经过查询重写阶段后，被自动合并展开为直接针对底层基础物理表的单阶段高效执行计划：
+声明式
 
 ```sql
--- 1. 定义视图：只暴露 32 号楼的动物与笼舍信息
-CREATE VIEW Building32Animals AS
-SELECT A.animal_id, A.name, A.species, C.cage_id, C.size
-FROM Animals A
-JOIN Cages C ON A.cage_id = C.cage_id
-WHERE C.building = 'Building 32';
-
--- 2. 客户端发起的查询
-SELECT name, size FROM Building32Animals WHERE species = 'Lion';
-
--- 3. 优化器内联消解后的真实执行计划等价于：
-SELECT A.name, C.size
-FROM Animals A
-JOIN Cages C ON A.cage_id = C.cage_id
-WHERE C.building = 'Building 32' AND A.species = 'Lion';
+SELECT name
+FROM animals, cages
+WHERE acageno = no AND bldg = 32;
 ```
 
-### 3.2 逻辑独立性与安全隔离应用
-
-1. **解耦模式重构**：若 DBA 决定将 `Animals` 拆分为 `Mammals` 和 `Birds` 两张实体表，通过创建一个同名的 `Animals` 联合视图（`UNION ALL`），上层所有的既有业务系统无需改动哪怕一行代码；
-2. **多租户安全沙箱**：通过视图过滤掉敏感字段（如薪资、身份证号）和非当前租户的数据行，再结合权限系统，为不同角色的用户提供定制化的数据访问切面。
-
----
-
-## 4. 企业级系统运维与安全管控
-
-现代企业级数据库不仅要支持灵活的数据分析与查询表达，还必须提供生产级可观测性、多租户访问隔离与物理存储运维保障。在多团队协同开发的环境中，必须确保遵循最小权限原则，防止误操作或权限泄露导致生产数据被意外破坏或篡改。
-
-### 4.1 基于角色的访问控制（RBAC）
-
-在现代数据库管理系统中，直接为每一个具体的用户单独授予零散的权限不仅维护成本极其高昂，而且在人员离职或换岗时极易留下安全审计漏洞。
-
-基于角色的访问控制（Role-Based Access Control, RBAC）通过引入“角色（Role）”这一中介实体，将权限集与具体用户解耦。系统首先创建具备特定业务语义的角色，并为其分配精准的操作权限；随后仅需将该角色授予具体的用户账户即可完成权限交接。
-
-在如下标准管理流程中，管理员首先通过 `CREATE ROLE` 声明只读权限组，使用 `GRANT SELECT` 将表级查询权限绑定至该角色；随后创建具体的业务分析师账户，并将角色整体授予用户；最后通过 `FLUSH PRIVILEGES` 确保内核权限缓存与磁盘授权表即时同步生效：
+另外一种声明式语法（显式 JOIN）
 
 ```sql
--- 1. 创建只读分析师角色
-CREATE ROLE 'bi_analyst';
-
--- 2. 授予特定业务数据库的只读权限与特定视图访问权
-GRANT SELECT ON production_dw.* TO 'bi_analyst';
-GRANT SELECT ON secure_schema.Building32Animals TO 'bi_analyst';
-
--- 3. 创建具体运维用户并赋予角色
-CREATE USER 'analyst_alice'@'%' IDENTIFIED BY 'StrongP@ssw0rd!';
-GRANT 'bi_analyst' TO 'analyst_alice'@'%';
-SET DEFAULT ROLE 'bi_analyst' TO 'analyst_alice'@'%';
-FLUSH PRIVILEGES;
+SELECT name
+FROM animals JOIN cages on acageno = no
+WHERE bldg = 32;
 ```
 
-### 4.2 统计信息维护与表物理优化
+## 别名与歧义
 
-优化器依赖真实的数据分布统计来挑选最佳物理计划。当表数据经历大规模写入或删除后，DBA 必须执行表维护命令：
+
+
+![截屏 2024-02-18 21.30.26](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695f062a140d.png)
+
+**示例： 查找照看熊的所有饲养员**
 
 ```sql
--- 更新优化器基数估计所依赖的高频值与直方图统计
-ANALYZE TABLE CustomerOrders;
-
--- 重新组织物理数据页并释放碎片空间 (对于支持原地整理的引擎)
-OPTIMIZE TABLE CustomerOrders;
+SELECT name FROM keepers JOIN keeps ON id = kid
+JOIN cages on cageno = no
+JOIN animals on cageno = no
+Where species = 'bear'
 ```
 
+> 这个 sql 语句并不能使用，为什么？
+
+不清楚这里的 `name` 指的是哪张表的列（`keepers` 和 `animals` 表都有 `name` 列）。
+
+
+
+```sql
+SELECT animals.name
+FROM keepers JOIN keeps ON id = kid
+  JOIN cages ON cageno = no
+  JOIN animals ON acageno = no
+WHERE species = 'bear'
+```
+
+**问题：** 这样改依然不对（它返回的是动物的名字，而不是饲养员的名字；应改为 `keepers.name`）
+
+
+
+> 测验： 查找由 Jane 照看的笼子；
+> ```
+> SELECT no FROM ________ WHERE name = 'jane'
+> ```
+>
+> 应该填什么？
+>
+> A. `keepers, cages`
+>
+> B. `keepers JOIN cages ON keepers.id = cages.no`
+>
+> **C.** `keepers JOIN keeps ON id = kid JOIN cages ON cageno = no`
+>
+> D. `cages JOIN keepers ON keepers.id = cages.no JOIN keeps ON cageno = no`
+
+
+
+## 聚合
+
+**示例： 找到每个笼子由多少个饲养员管理**
+
+```sql
+SELECT no, count(*)
+FROM cages JOIN keeps ON on=cageno
+GROUP BY no
+```
+
+> 如果某个笼子有 **0 个饲养员**怎么办？（普通内连接会把它漏掉）
+
+看左连接
+
+## 连接（Join）
+
+### 左联
+
+```sql
+T1 LEFT JOIN T2 ON pred
+```
+
+- 所有满足 `pred` 条件的 `T1 x T2` 行。
+
+- 以及 `T1` 中没有与 `T2` 中任何行匹配的所有行（这些行的 `T2` 列值将为空）。
+
+```sql
+ELECT no, COUNT(cageno)
+FROM cages LEFT JOIN keeps ON no = cageno
+GROUP BY no
+```
+
+结果：笼子 6 的 `COUNT` 正确显示为 **0**
+
+
+
+> [!IMPORTANT]
+>
+> count(*)， 所有行都被统计（包括 NULL）
+>
+> count(col) ，只统计非空的值的行
+
+### 右联
+
+与左联类似，但是方向相反
+
+```sql
+T1 LEFT JOIN T2 ON pred
+```
+
+- 所有满足 `pred` 条件的 `T1 x T2` 行。
+
+- 以及 `T2` 中没有与 `T1` 中任何行匹配的所有行（这些行的 `T1` 列值将为空）。
+
+### 外联/全联
+
+```sql
+T1 OUTER JOIN T2 ON pred
+```
+
+即把左联结果表+右联结果表组合在一起，然后过滤掉重复的
+
+
+
+### 内联（默认）
+
+```sql
+T1 INNER JOIN T2 ON pred
+# 或者直接
+T1 JOIN T2 ON pred
+```
+
+- 所有满足 `pred` 条件的 `T1 x T2` 行
+- 如果某行在其中一个表中没有匹配的行，那么这行将不会出现在结果集中
+
+### 自联
+
+**需求：查找照顾熊和长颈鹿的所有管理员**
+
+**思路：** 需要构建两张表——“照看熊的饲养员”和“照看长颈鹿的饲养员”，然后求它们的交集
+
+```sql
+SELECT bear_keepers.name
+FROM keepers AS bear_keepers
+  JOIN keeps AS bear_keeps ON bear_keepers.id = bear_keeps.kid
+  JOIN cages AS bear_cages ON bear_keeps.cageno = bear_cages.no
+  JOIN animals AS bear_animals ON bear_animals.acageno = bear_cages.no
+  JOIN keepers AS giraffe_keepers
+  JOIN keeps AS giraffe_keeps ON giraffe_keepers.id = giraffe_keeps.kid
+  JOIN cages AS giraffe_cages ON giraffe_keeps.cageno = giraffe_cages.no
+  JOIN animals AS giraffe_animals ON giraffe_animals.acageno = giraffe_cages.no
+WHERE bear_animals.species = 'Bear'
+  AND giraffe_animals.species = 'Giraffe'
+  AND giraffe_keepers.id = bear_keepers.id
+```
+
+> 这个 SQL 并没有效果，为什么？
+
+需要构建两个表，Bear keepers 和 Giraffe keepers，然后取交集
+
+**先构建 Bear keepers 表**
+
+![image-20240716175623140](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/669643ca5ca5f.png)
+
+![image-20240716175718377](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66964401c8d10.png)
+
+**再构建 Giraffe keepers 表**
+
+![截屏 2024-07-16 17.59.04](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6696447286c80.png)
+
+**最后联接**
+
+![截屏 2024-07-16 17.59.46](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6696449ba2f3d.png)
+
+
+
+## 嵌套查询
+
+```sql
+SELECT bear_keepers.name
+FROM (
+  SELECT id, keepers.name FROM
+    keepers JOIN keeps ON id = kid
+    JOIN cages ON cageno = no
+    JOIN animals ON acageno = no
+  WHERE species = 'Bear'
+) AS bear_keepers
+JOIN (
+  SELECT id, keepers.name FROM
+    keepers JOIN keeps ON id = kid
+    JOIN cages ON cageno = no
+    JOIN animals ON acageno = no
+  WHERE species = 'Giraffe'
+) AS giraffe_keepers
+ON giraffe_keepers.id = bear_keepers.id
+```
+
+每个查询的结果本质上都是一张关系表（relation / table）。任何可以使用表的地方，都可以直接放一个查询！   
+
+
+
+### 使用公共表表达式（CTEs）简化查询
+
+```sql
+WITH bear_keepers AS (
+  SELECT id, keepers.name FROM
+    keepers JOIN keeps ON id = kid
+    JOIN cages ON cageno = no
+    JOIN animals ON acageno = no
+  WHERE species = 'Bear'
+),
+giraffe_keepers AS (
+  SELECT id, keepers.name FROM
+    keepers JOIN keeps ON id = kid
+    JOIN cages ON cageno = no
+    JOIN animals ON acageno = no
+  WHERE species = 'Giraffe'
+)
+SELECT bear_keepers.name
+FROM bear_keepers JOIN giraffe_keepers
+  ON giraffe_keepers.id = bear_keepers.id
+```
+
+优势：当同一个子查询结果需要在多个地方被引用时，CTE 比嵌套查询更清晰好用。   
+
+
+
+SQL 可以变得非常复杂。需求：编写一条 SQL 查询，找出由“照看长颈鹿的饲养员”所照看的（其他）动物
+
+```sql
+WITH giraffe_keepers AS (
+  -- 第 1 步：找出照看长颈鹿的饲养员 ID
+  SELECT id
+  FROM keepers JOIN keeps ON id = kid
+    JOIN cages ON cageno = no
+    JOIN animals ON acageno = no
+  WHERE species = 'Giraffe'
+), giraffe_keeper_cages AS (
+  -- 第 2 步：找出这些饲养员照看的所有笼子编号
+  SELECT cageno
+  FROM giraffe_keepers JOIN keeps ON kid = id
+)
+-- 第 3 步：找出这些笼子里非长颈鹿的动物
+SELECT name, species
+FROM animals JOIN giraffe_keeper_cages
+  ON cageno = acageno
+WHERE species != 'Giraffe'
+```
+
+
+
+### 5.2 核心窗口函数分类对照表
+
+| 函数分类         | 典型函数           | 核心功能与应用场景                              |
+| :--------------- | :----------------- | :---------------------------------------------- |
+| **排名函数**     | `ROW_NUMBER()`     | 无论并列，按行严格连续编号（1, 2, 3, 4）        |
+|                  | `RANK()`           | 遇到并列跳跃编号（1, 2, 2, 4）                  |
+|                  | `DENSE_RANK()`     | 遇到并列连续编号（1, 2, 2, 3）                  |
+| **跨行位移函数** | `LAG(col, n)`      | 获取当前行之前第 $n$ 行的字段值（环比增长计算） |
+|                  | `LEAD(col, n)`     | 获取当前行之后第 $n$ 行的字段值                 |
+| **分布与切片**   | `NTILE(k)`         | 将分区内记录均匀分入 $k$ 个桶中（分位数分析）   |
+| **累积聚合**     | `SUM() OVER (...)` | 计算分区内的累计流水总和（Running Total）       |
+
 ---
 
-## 5. 关键设计抉择与架构认知
+## 递归查询
 
-::: insight 为什么 SQL 是“包（Bags / Multiset）”而不是纯数学的“集合（Set）”？
-Codd 最初提出的纯关系代数严格要求集合性质——即关系中不允许存在重复元组。
-然而在 SQL 规范工业化落地时，设计者做出了务实的妥协：默认允许重复项（Multiset 语义）。
-原因在于性能：如果每次 `SELECT col FROM Table` 都严格去重，数据库必须在每一步操作后都执行一次昂贵的全局排序或哈希去重，这在工业级高并发下是完全不可接受的。因此 SQL 将去重交由用户显式声明（`DISTINCT`），默认保留重复行以实现零额外开销的物理流式管道。
-:::
+递归的`WITH`子句可以与自身进行连接。示例， 定义一张只有一列 `n` 的表 `t`，迭代地与自身结合（计算 1 到 100 的和）
 
-::: pitfall 忽视复杂可更新视图（Updatable Views）的边界限制
-虽然只读视图的展开和优化极为成熟，但通过视图执行 `INSERT` 或 `UPDATE` 存在深刻的理论限制。如果一个视图包含 `JOIN`、`GROUP BY`、`DISTINCT` 或聚合函数，底层物理表中的行与视图中的行不再是一对一对应关系，向其执行更新会产生歧义。
-生产架构中应严格将视图作为**只读分析与安全切面**使用，核心写入事务应直接面向权威基础表。
-:::
+```sql
+WITH RECURSIVE t(n) AS (
+  SELECT 1 AS n             -- 非递归项（Non-recursive term，即普通基础表）
+  UNION
+  SELECT n + 1              -- 递归项（Recursive term，可引用查询自身的输出）
+  FROM t WHERE n < 100
+)
+SELECT sum(n) FROM t;
+```
 
----
+系统如何执行递归查询？
 
-## 6. 课后深度思考题
+1. 执行非递归项，将所有结果行加入最终输出表，同时也加入工作表（working table）
+2. 当**工作表不为空**时，循环执行：
+   1. 将当前工作表的内容作为 `t`，执行**递归项**。将产生的所有结果加入**最终输出表**以及一个**临时中间表（intermediate table）**。
+   2. 用临时中间表的内容**替换**工作表，并删除临时中间表。
 
-### 思考题 1：过程式数据导航 vs 声明式查询优化在底层实现上的代际差异
-试从算法复杂度与现代多核/并行硬件亲和性角度对比：
-1. 为什么 IMS / CODASYL 的过程式循环导航代码无法由编译器自动进行跨节点的并行化改造？
-2. 关系代数的声明式性质是如何让现代分布式引擎（如 Presto、Spark、Snowflake）能够全自动进行算子分区切分与分布式 Shuffle 的？
+第 0 步迭代展示（展示上述 `WITH RECURSIVE t(n)` 的初始状态）：
 
-### 思考题 2：谓词下推与可满足性判定的优化边界
-设查询为 `SELECT * FROM R JOIN S ON R.id = S.id WHERE R.val > 100 OR S.status = 'ACTIVE'`。
-1. 试分析为什么由于 `OR` 谓词横跨两张不同的表，优化器无法直接将该过滤条件简单下推到单表 $R$ 或 $S$ 上？
-2. 现代优化器通过何种代数等价重写（例如重写为 `UNION ALL` 形式）来强行实现局部的谓词下推？
+- 执行非递归项 `SELECT 1 AS n`，得到初始状态 $n_0$：表中只有一行数据 `1`
+
+第 1 轮迭代，用 `n_0` 执行 `SELECT n + 1`，得到 `2`，合并后 $n_1$ 包含 `{1, 2}`，工作表更新为 `{2}`。
+
+第 2 轮迭代，用 `{2}` 得到 `3`，合并后 $n_2$ 包含 `{1, 2, 3}`，工作表更新为 `{3}`。
+
+依此类推，经过 $n_3$、$n_4$​ 等不断迭代（`1, 2, 3, 4, 5 ...`），直到满足终止条件 `n < 100` 为止。
+
+
+
+一些逻辑问题用递归表达起来出奇地简单，例如：数独求解器：
+
+- `input(sud)`：题目编码（用 `.` 代表空格）。
+- `digits(z, lp)`：生成数字 `1-9` 的表。
+- `x(s, ind)`：在位置 `ind` 处为 `.` 寻找一个满足数独约束（行、列、3×3 宫格均不重复）的数字 `z`，不断递归填满所有空格，直到 `ind = 0` 输出最终解。
+
+
+
+递归查询（传染病追踪完整 SQL），需求——找出所有曾与可能生病的饲养员或动物有过接触的动物。
+
+```sql
+WITH RECURSIVE sick_keepers AS (
+  -- 基础情况（Base case）：照看生病动物 Mike 的饲养员（注：无需连接 cages 表）
+  SELECT kid AS sick_id
+  FROM keeps
+  JOIN animals ON acageno = cageno
+  WHERE animals.name = 'Mike'
+  UNION
+  -- 每一轮迭代：与可能生病的饲养员照看同一个笼子的其他饲养员
+  SELECT k1.kid
+  FROM keeps k1
+  JOIN keeps k2 ON k2.cageno = k1.cageno
+  JOIN sick_keepers ON k2.kid = sick_id
+)
+-- 最终查询：找出由这些可能生病的饲养员所照看的所有动物
+SELECT DISTINCT(name)
+FROM animals
+JOIN keeps ON cageno = acageno
+JOIN sick_keepers ON sick_id = kid
+```
+
+**背景：** Mike 在 1 号笼子，由 1 号和 2 号饲养员照看。
+
+列出 `keeps` 表和 `animals` 表的具体数据。
+
+执行**基础情况（Base case）**，得到初始 `sick_id`：`{1, 2}`。
+
+将 `sick_keepers` 与 `keeps k1`、`keeps k2` 连接，查找与 1 号或 2 号饲养员照看相同笼子的其他饲养员（发现 1 号饲养员还照看 2 号笼，而 3 号饲养员也照看 2 号笼）。
+
+第 1 轮迭代后，$t_0 = \{1, 2\}$ 扩展为 $t_1 = \{1, 2, 3\}$。
+
+第 2 轮迭代后，$t_2 = \{1, 2, 3\}$，没有发现新的饲养员，递归终止。
+
+## 窗口函数
+
+假设我想创建一张表，计算每个笼子动物数量的累计总和（running sum）
+
+
+
+| **笼子编号 (CageID)** | **动物数量 (Animal_Count)** | **累计总和 (Running_Sum)** |
+| --------------------- | --------------------------- | -------------------------- |
+| 1                     | 2                           | 2                          |
+| 2                     | 1                           | 3                          |
+| 3                     | 1                           | 4                          |
+| 4                     | 1                           | 5                          |
+| 5                     | 2                           | 7                          |
+
+
+
+- 表结构：`times (hour int, minute int, animalid int)`
+- 用常规 SQL 来写非常棘手，思路是：按 `hour, minute` 排序，对每一行 `X`，统计 `hour <= X.hour` 且 `minute <= X.minute` 的行数：
+
+SQL
+
+```
+SELECT hour, minute,
+  (SELECT count(*)
+   FROM times t2
+   WHERE (t.hour = t2.hour AND t.minute >= t2.minute)
+      OR (t.hour > t2.hour))
+FROM times t
+ORDER BY hour, minute
+```
+
+- **标注：** 这是一个**相关子查询（Correlated subexpression）**，引用了外层表，外层表每有一行就要执行一次！
+- **进阶难题：**
+  - 如果我们想按动物分组，分别为每只动物计算 CDF 呢？
+  - 如果我们想计算喂食时间的 **7 天移动平均值（7 day moving average）** 呢？
+  - 结论：在常规 SQL 中处理有序数据通常非常痛苦……
+
+
+
+窗口函数（基本语法与 `RANK()`）
+
+SQL
+
+```
+SELECT x, y, ..., window_func(params)
+  OVER (PARTITION BY alist1 ORDER BY alist2)
+```
+
+- **语法拆解：**
+
+  - `PARTITION BY alist1`：按 `alist1` 将行划分为多个分区（partitions）。
+  - `ORDER BY alist2`：在每个分区内部按 `alist2` 对行进行排序。
+  - `window_func(params)`：为每个分区中的每一行计算窗口函数的值。
+
+- **示例：**
+
+  SQL
+
+  ```
+  SELECT hour, minute, RANK() OVER (ORDER BY hour, minute) FROM times
+  ```
+
+  - 计算每一行的排名（如 `1:15 -> 1`，`2:00 -> 2`，`4:30 -> 3`）。
+
+窗口函数（带 `PARTITION BY` 的 `RANK()`）
+
+- **示例：**
+
+  SQL
+
+  ```
+  SELECT animalid, hour, minute,
+    RANK() OVER (PARTITION BY animalid ORDER BY hour, minute)
+  FROM times
+  ```
+
+- **执行过程：** 先按 `animalid` 拆分成不同分区（动物 1 一组，动物 2 一组），在各自分区内按 `hour, minute` 排序，然后分别计算每行的排名（1, 2, 3）。
+
+其他常用窗口函数（Other Window Functions）**
+
+- `cume_dist()`：当前行在整体排序中的累积位置（取值范围在 0 到 1 之间）。
+- `lag(value, offset)`：返回当前行之前第 `offset` 条记录的 `value` 值。
+- `sum() / count() / avg()`：分区内所有行的总和 / 计数 / 平均值。
+  - 对于这类聚合函数，`OVER` 子句还可以包含一个**窗口帧（frame）**，用于定义参与计算的分区子集（见下一页示例）。
+
+### 
+
+
+
+需求： 基于带有喂食量 `qty` 的 `times` 表：
+
+![窗口函数示例](/Users/mac/Library/Application Support/typora-user-images/image-20261127122048941.png)
+
+1. **累积分布 `cume_dist()`：**
+
+   SQL
+
+   ```
+   SELECT hour, min, cume_dist() OVER (ORDER BY hour, min) AS c FROM times
+   ```
+
+   *(输出 `0.25, 0.5, 0.75, 1`)*
+
+2. **获取上一行的值 `lag()`：**
+
+   SQL
+
+   ```
+   SELECT hour, min, qty, lag(qty, 1) OVER (ORDER BY hour, min) AS lag FROM times
+   ```
+
+   *(每行的 `lag` 列显示上一行的 `qty`，第一行为空)*
+
+3. **滑动窗口平均值（Frame Clause）：**
+
+   SQL
+
+   ```
+   SELECT hour, min, avg(qty)
+     OVER (ORDER BY hour, min ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)
+     AS rolling_avg
+   FROM times
+   ```
+
+   - **标注：** `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW` 称为**窗口帧子句（Frame Clause）**，它定义了一个包含“前 2 行到当前行”的滑动窗口（sliding window）。
+
+
+
+
+
+**题目：** 编写一条使用窗口函数的 SQL 查询，计算今天与一周前销售额之间的差值（假设每天 1 行数据）。
+
+![题目表](/Users/mac/Library/Application Support/typora-user-images/image-20261127122216304.png)
+
+```sql
+SELECT date, sales, sales - lag(sales, 7) OVER (ORDER BY date) AS difference
+FROM sales
+```
+
+**结果示例：** `1/1/2022` 为 `5540`；`1/8/2022` 为 `7000`（差值 `+1460`）；`1/15/2022` 为 `9000`（差值 `+2000`）。
+
+## 阅读资料阅读
+
+1、 [完成 SQL 的练习]([1. SQL — A Practical Introduction to Databases (runestone.academy)](https://runestone.academy/ns/books/published/practical_db/PART1_SQL/index.html))
+
+2、 [完成关系模型（3.1 节）的练习]([3. RELATIONAL DATABASE THEORY — A Practical Introduction to Databases (runestone.academy)](https://runestone.academy/ns/books/published/practical_db/PART3_RELATIONAL_DATABASE_THEORY/index.html))
+
+3、 阅读参考书上的 Michael Stonebraker 和 Joseph Hellerstein 的文章《What Goes Around Comes Around》中的第 1 至 4 节
+
+4、（可选）关系模型的开山鼻祖论文； E.F. Codd. A relational model of data for large shared data banks. Communications of the ACM, 1970.[[PDF](http://portal.acm.org/ft_gateway.cfm?id=362685&type=pdf&coll=GUIDE&dl=GUIDE&CFID=1781172&CFTOKEN=98614393)].
+
+回答以下问题：
+
+- 哪些类型的程序在 SQL 中编写起来容易？哪些类型的程序较难？
+- 您觉得声明式编程比命令式编程更容易还是更难？
+- 什么是数据独立性的概念？为什么它很重要？
+- 关系模型背后的关键思想是什么？它们为何优于之前的模型？关系模型在哪些方面具有限制性？
+- “分层”模型（如 IMS 系统）与 Codd 提出的关系模型之间最重要的区别是什么？

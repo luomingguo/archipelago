@@ -26,16 +26,16 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 
 ## 课前阅读与文献研读 (Reading Assignment)
 
-> 文献拓展研读。从规范化范式理论引申至分析型数仓中的“逆范式”宽表与物理投影（Projections），理解逻辑模式与物理存储布局的解耦。  
+> 文献拓展研读。从规范化范式理论引申至分析型数仓中的“逆范式”宽表与物理投影（Projections），理解逻辑模式与物理存储布局的解耦。
 > 📖 **文献研读入口**：[关联文献研读：C-Store 列式存储架构（范式理论与物理投影设计）](./paper/cstore_column_store.md)
 
 ## 核心机制与讲义正文
 
 > [!TIP] **[待补截图]** 建议截取官方课件 Slides 第 9 讲中关于“无损连接分解（Lossless Join Decomposition）表格测试法验证图”。此处预留插图空间。
 
-> MIT 6.5830 / 6.5831 · Database Systems · 第 9 讲  
-> 核心教材：*Readings in Database Systems* (5th Edition, Red Book)  
-> 经典文献：E. F. Codd (1971) *`Further Normalization of the Data Base Relational Model`*；Peter Chen (ACM TODS 1976) *`The Entity-Relationship Model--Toward a Unified View of Data`*  
+> MIT 6.5830 / 6.5831 · Database Systems · 第 9 讲
+> 核心教材：*Readings in Database Systems* (5th Edition, Red Book)
+> 经典文献：E. F. Codd (1971) *`Further Normalization of the Data Base Relational Model`*；Peter Chen (ACM TODS 1976) *`The Entity-Relationship Model--Toward a Unified View of Data`*
 > 配套实验：GoDB (Go-based Database Engine)
 
 ## 1. 概念建模：实体-关系模型（Entity-Relationship Model）
@@ -240,8 +240,8 @@ BCNF 的理论纯粹性在遇到“某些依赖横跨两个候选键”时会遭
 
 ## 详细机制推导与原版课堂图解
 
-> MIT 6.5830 / 6.5831 · Database Systems · 第 9 讲  
-> 核心教材：*Readings in Database Systems* (5th Edition, Red Book)  
+> MIT 6.5830 / 6.5831 · Database Systems · 第 9 讲
+> 核心教材：*Readings in Database Systems* (5th Edition, Red Book)
 > 配套实验：GoDB (Go-based Database Engine)
 
 ## 处理模型
@@ -264,7 +264,7 @@ DBMS 处理模型（process model）定义了系统如何执行查询计划的�
 
 ![image-20250610182051693](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/68480706c875a.png)
 
-- 图一迭代器模型示例 - 每个操作符的不同 Next 函数的伪代码。Next 函数本质上是遍历其子操作符输出的 for 循环。例如，根节点在其子节点（连接操作符）上调用 Next，**连接操作符**是一种访问方法，它循环遍历关系 R 并发送一个元组向上，然后对其进行操作。处理完所有元组后，发送空指针（或其他指示器），让父节点知道继续前进。
+- 图一迭代器模型示例 - 每个操作符的不同 Next 函数的伪代码。Next 函数本质上是遍历其子操作符输出的 for 循环。例如，根节点在其子节点（连接操作符）上调用 Next，**连接操作符**是一种访问路径，它循环遍历关系 R 并发送一个元组向上，然后对其进行操作。处理完所有元组后，发送空指针（或其他指示器），让父节点知道继续前进。
 
 迭代器模型中的查询计划操作符具有高度可组合性且易于推理，因为只要实现了如下`Next`函数，每个操作符都可以独立于查询计划树中的父或子操作符实现：
 
@@ -301,9 +301,9 @@ DBMS 处理模型（process model）定义了系统如何执行查询计划的�
 - 方法 1：自顶向下。从根节点开始，自上而下地“拉取”数据（即父节点通过调用 `Next()` 来请求子节点返回数据），元组的传递总是通过函数调用来进行。
 - 方法 2：自底向上。 从叶子节点开始，自下而上地“推送”数据给父节点，这种方式能更紧密地控制管道中操作符对缓存 / 寄存器的使用（更容易优化硬件利用）
 
-## 访问方法
+## 访问路径
 
-访问方法指的是 DBMS 如何访问表中存储的数据。一般来说，访问模型有两种方式：要么从表中顺序读取数据，要么通过索引读取。
+访问路径指的是 DBMS 如何访问表中存储的数据。一般来说，访问模型有两种方式：要么从表中顺序读取数据，要么通过索引读取。
 
 ### 顺序扫描
 

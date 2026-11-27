@@ -7,85 +7,82 @@ status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
 
-# Lec 6 查询执行引擎与算子处理
+# Lec 6 查询执行
+
+
+
+>本讲核心必读文献（第 3、4.6-4.8 节）。系统掌握声明式 SQL 从 AST 抽象语法树、逻辑代数重写到火山模型（Volcano Iterator Model）物理算子拉取的全套执行管道。
+>📖 **文献研读入口**：[必读论文精读：Architecture of a Database System（查询编译优化与火山迭代执行引擎）](./paper/architecture_of_a_database_system.md)
 
 ## TL;DR
 
-- 查询执行模型历经火山迭代（Tuple-at-a-time）、物化模型（Operator-at-a-time）、向量化执行（Vectorized Chunk）与 JIT 推式编译（Data-Centric Push）四代演进。
-- 经典火山模型因虚函数调用风暴、指令缓存（I-Cache）失效与无法利用 SIMD，在现代高带宽内存分析中面临严峻瓶颈；向量化通过分摊调用开销并利用 SIMD 成为 OLAP 主流基石。
-- 流水线破坏算子（Pipeline Breakers）界定了任务切分与 Morsel-Driven 多核并行边界；万圣节问题（Halloween Problem）揭示了修改算子破坏迭代游标的隐患，必须通过物化断开或快照隔离消除。
----
 
-## 架构演进与核心洞察
 
-::: insight 关系代数集合语义与过程式物理迭代的本质冲突
-万圣节问题深刻揭示了关系数据库内核中最为核心的理论张力：**关系代数在数学定义上是瞬时的集合变换（Set-oriented Transformation），而物理执行引擎在硅芯片上必须通过有状态的游标进行过程式迭代（Procedural Iteration）。**
-SQL 标准严格规定：一条 `UPDATE` 语句中的所有谓词判定必须针对**该语句开始执行那一瞬间的数据库物理快照**，写操作带来的状态变迁决不能反向污染当前执行流自身的可见性！
-:::
+## 一、回顾
 
-## 课前阅读与文献研读 (Reading Assignment)
+查询计划是一个由算子（operators）组成的有向无环图（DAG），这些算子通常排列成树状结构。数据从树的叶子节点向上流向根节点。根节点的输出即为查询的最终结果。
 
-> 本讲核心必读文献（第 3、4.6-4.8 节）。系统掌握声明式 SQL 从 AST 抽象语法树、逻辑代数重写到火山模型（Volcano Iterator Model）物理算子拉取的全套执行管道。  
-> 📖 **文献研读入口**：[必读论文精读：Architecture of a Database System（查询编译优化与火山迭代执行引擎）](./paper/architecture_of_a_database_system.md)
-
-## 核心机制与讲义正文
-
-> [!TIP] **[待补截图]** 建议截取官方课件 Slides 第 6 讲中关于“火山迭代拉取模型（Pull Model）vs 向量化批处理（Vectorized Model）流水线对比图”。此处预留插图空间。
-
-## 1. 课程导入：从物理代数树到计算执行引擎
-
-在关系型数据库内核中，用户提交的声明式 SQL 经过词法语法解析（Parser）、语义绑定（Binder）与基于代价的优化器（Cost-based Optimizer / CBO）后，最终输出的是一棵**物理执行计划树（Physical Query Plan）**。
-
-执行计划树在本质上是一个由物理关系代数算子组成的有向无环图（DAG），但在绝大多数关系数据库中，它被严格组织为自底向上的树状拓扑。
-
-```text
-                  [ Projection (π) ]  <-- 根节点：向客户端输出最终列
-                         |
-                   [ Filter (σ) ]    <-- 过滤算子：S.value > 100
-                         |
-                  [ Hash Join (⨝) ]   <-- 连接算子：R.id = S.id
-                     /        \
-         (Build)    /          \ (Probe)
-          [ SeqScan(R) ]     [ IndexScan(S) ]
+```sql
+SELECT R.id, S.cdate
+FROM R JOIN S ON R.id = S.id
+WHERE S.value > 100
 ```
 
-执行引擎（Execution Engine / Runtime）的核心职责是：**在有限的 CPU 时钟周期与内存带宽约束下，以最快速度从叶子节点读取底层物理存储数据，并驱动数据依次流过所有中间算子，产出最终结果**。
+**查询树结构**：从底向上依次为：扫描表 `S` → 过滤 `value > 100` → 与表 `R` 进行连接（`R.id = S.id`）→ 投影（$\pi_{R.id, S.cdate}$）。
 
-在硬件微架构层面，现代多核 CPU 的执行效率由以下三大指标决定：
-1. **IPC（Instructions Per Cycle，每时钟周期执行指令数）**：超标量现代 CPU 理论上每个时钟周期可发射并执行 3~4 条机器指令，但传统行式执行引擎在运行 OLAP 负载时的实际 IPC 往往低于 0.7 甚至 0.5，硬件算力大部分被空转浪费；
-2. **分支预测准确率（Branch Prediction Accuracy）**：现代 CPU 依赖深度指令流水线（Pipeline 深度通常达到 14~20 级）。一旦复杂谓词求值或多态函数调用导致分支预测失败，流水线将被完全冲刷（Pipeline Flush），带来 15~20 个时钟周期的纯硬件等待惩罚；
-3. **缓存局部性与内存墙（Cache Locality & Memory Wall）**：L1 缓存命中延迟仅约 1 ns（约 4 个时钟周期），L2 约为 3~4 ns，L3 约为 10~15 ns，而一旦发生未命中必须访问主内存（DRAM），延迟将骤增至 60~100 ns。
 
-数据库执行引擎架构的数十年演进史，本质上就是一部与现代 CPU 硬件微架构特性的博弈与协同史。
 
----
+（DBMS）的处理模型定义了系统如何执行查询计划，以及如何将数据从一个算子传递到下一个算子。
 
-## 2. 查询执行模型四大家族
+**不同工作负载（workloads）之间的权衡**：
 
-DBMS 处理模型（Processing Model）的定义决定了系统**如何调度算子树各节点间的调用关系，以及每次在算子间传递何种粒度的数据**。在过去半个世纪中，数据库系统经历了从单机磁盘 I/O 受限、多核内存受限到如今向量化与硬件异构加速的巨大变迁。
+- **联机事务处理（OLTP）**：查询小、耗时短、重复性高、高并发。
+- **联机分析处理（OLAP）**：查询庞大且复杂，通常需要扫描整张表。
+- 传统的 DBMS 试图同时兼顾两者，但较新的系统几乎都会针对其中一种进行专门优化。
 
-查询执行模型经历了四代演进：
-1. **第一代（火山迭代模型）**：诞生于 1970~1990 年代（System R、Volcano），以极简的单行拉取契约实现了通用的关系代数流水线；
-2. **第二代（物化模型）**：在内存有限的单机 OLTP 中被广泛采用，针对简单点查优化函数调用路径；
-3. **第三代（向量化模型）**：2005 年由 MonetDB/X100 确立，针对现代 CPU 缓存与 SIMD 寄存器，以批次（Vector/Chunk）为单位流转数据；
-4. **第四代（JIT 编译推式模型）**：2011 年由 HyPer 提出，将控制流完全反转为以数据为中心的推式流水线，数据全程锁死在 CPU 通用寄存器中。
 
-下表系统梳理了工业界与学术界主流的四种执行模型及其核心微架构特征：
 
-```text
-+---------------------+-------------------------+---------------------------------+-----------------------------------+
-| 执行模型            | 算子交互控制流          | 每次数据传递粒度                | 硬件微架构特性                    |
-+---------------------+-------------------------+---------------------------------+-----------------------------------+
-| 1. 火山迭代器模型   | 父节点 pull 子节点      | 单个元组 (Tuple-at-a-time)      | 虚函数开销大，指令缓存频繁颠簸    |
-| 2. 物化模型         | 父节点全量拉取子节点    | 全量关系结果集 (Relation/Array) | 易产生内存爆炸与外存交换 (OOM)    |
-| 3. 向量化执行模型   | 父节点 pull 批量 Chunk  | 元组批次向量 (Batch of Tuples)  | 极佳 L1/L2 缓存局部性，激发 SIMD   |
-| 4. JIT 代码生成     | 推式 (Push) 寄存器直通  | 数据常驻 CPU 寄存器流过管道     | 彻底消灭函数调用，寄存器利用极致  |
-+---------------------+-------------------------+---------------------------------+-----------------------------------+
-```
+## 二、查询处理
 
-从控制流（Control Flow）与数据流（Data Flow）的深层解耦角度审视，执行引擎的演化实质上是数据在现代计算机存储层级（寄存器、L1/L2/L3 缓存、主内存与外存设备）中滞留时间与流动模式的重构。理解这四大家族在虚函数开销、CPU 缓存驻留以及编译调试复杂度上的本质权衡，是解构现代商业数据库性能天花板的核心钥匙。
+DBMS的处理模型定义了系统如何执行查询计划，以及如何将数据从一个算子传递到下一个算子。
 
-### 2.1 火山迭代模型（Volcano Iterator Model / Tuple-at-a-time）
+不同的工作负载之间的权衡（如下），传统的DBMS试图同时兼顾两者，当新的系统几乎都会对其中一个进行专门优化。
+
+- OLTP： 查询小、耗时短、重复性高、高并发
+- OLAP：查询庞大且复杂，通常需要扫描整张表。
+
+查询处理的三种模型
+
+- **方法 #1：迭代器模型（Iterator Model）** —— 最常见
+- **方法 #2：物化模型（Materialization Model）** —— 较少见
+- **方法 #3：向量化模型（Vectorized Model）** —— 常见
+
+
+
+### 迭代器模型
+
+迭代器模型也被称为火山模型，每个查询计划节点都实现一个 `Next()` 函数：
+
+- 每次调用时，算子要么返回**单个元组（tuple）**，要么在没有更多元组时返回一个 `EOF`（结束）标记。
+- 算子内部实现一个循环，通过调用其子节点的 `Next()` 来获取元组并进行处理。
+
+每个算子还会实现 `Init()` 和 `Close()` 函数，类似于面向对象中的构造函数和析构函数，但作用于算子。
+
+![控制流与数据流图示](/Users/mac/Library/Application Support/typora-user-images/image-20261127234311809.png)
+
+展示自顶向下的控制流（调用 `Next()`）和自底向上的数据流（每次向上传递**单个元组**）：
+
+1. **投影算子（$\pi$）**：循环调用 `child.Next()`，对元组 `t` 执行 `emit(projection(t))`。
+2. **连接算子**：循环从 `left.Next()` 获取 $t_1$，从 `right.Next()` 获取 $t_2$，若匹配（`probe`）则输出合并后的元组。
+3. **扫描 R**：遍历表 `R` 中的每个元组 `t` 并输出 `emit(t)`。
+4. **过滤算子（Filter）**：循环调用 `child.Next()`，若满足条件 `evalPred(t)`（即 `value > 100`）则输出 `emit(t)`。
+5. **扫描 S**：遍历表 `S` 中的每个元组 `t` 并输出 `emit(t)`。
+
+
+
+
+
+### 2.1 火山迭代模型
 
 ![火山迭代模型算子树与 Next() 数据拉取流图](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/68480706c875a.png)
 
@@ -144,7 +141,7 @@ class FilterExec(VolcanoOperator):
 
 过滤算子的工程优雅性体现在其完全的无状态化（Stateless）与即时流式特性：它无需在用户空间或内核中开辟大型缓冲区来暂存中间元组，内存空间复杂度恒定为 $O(1)$，并且不会对整条流水线的首包响应时间（Time-to-first-tuple）造成任何阻碍。
 
-#### 嵌套循环连接（NestedLoopJoinExec）双重游标与生命周期协调
+#### 嵌套循环连接重游标与生命周期协调
 
 与单输入的一元算子相比，二元算子（Binary Operators）必须在运行时协调两个完全异构的输入数据流。以最基础的嵌套循环连接（Nested Loop Join）为例，算子必须维护外表（Outer Relation）与内表（Inner Relation）的双重推进状态机。
 
@@ -191,26 +188,11 @@ class NestedLoopJoinExec(VolcanoOperator):
 2. **极速首包响应（Fast First Tuple / LIMIT 优化）**：执行 `SELECT * FROM tbl LIMIT 1` 时，顶层根算子只需调用一次 `next()` 获取首行即可立即终止整棵树的执行，避免了无意义的全量扫描；
 3. **高度正交与模块化（Composability）**：所有算子遵循严格同构的接口协议，优化器可以任意排列、嵌套和组合物理算子树，算子实现完全解耦。
 
-#### 现代硬件视角下的微架构性能瓶颈
 
-在现代大数据分析型（OLAP）工况下，面对数千万乃至数十亿条记录的吞吐需求，经典火山模型在现代超标量 CPU 上遭遇了严重的性能断崖：
-
-1. **虚函数调用风暴（Virtual Function Call Overhead）**：
-   在 C++、Java 或 Go 等面向对象语言中，`child->next()` 是通过虚函数表（vtable）或接口指针调用的**间接跳转（Indirect Call）**。对于 1 亿条元组，经过 5 层算子树将产生 **5 亿次虚函数调用**。每个间接跳转都需要保存调用上下文、破坏寄存器分配并引发流水线停顿；
-2. **指令缓存未命中（I-Cache Thrashing）**：
-   对于每一条元组，CPU 在不同算子的代码段之间快速来回切换（例如 `SeqScan.next()` $\to$ `Filter.next()` $\to$ `HashJoin.next()` $\to$ `Project.next()`）。每个算子只执行极少量的机器指令，导致 L1 指令缓存频繁被后续算子的代码驱逐换出；
-3. **分支预测器失效（Branch Misprediction）**：
-   由于每次循环只处理单条元组，紧接着就跳转至其他代码路径，CPU 硬件分支预测器无法针对同一种数据模式建立有效的历史预测记录，引发频繁的流水线冲刷；
-4. **无法激发 SIMD 向量化指令**：
-   由于数据按行分散传递，且每次函数调用只涉及单个标量值，现代 CPU 提供的强大 SIMD 并行指令集（如 Intel AVX-512、ARM Neon）完全无法被编译器利用。
-
-::: pitfall 传统观念误区：数据库系统的瓶颈永远在磁盘 I/O 吗？
-在 20 年前，机械硬盘的毫秒级机械寻道延迟构成了绝对的系统瓶颈，火山模型在 CPU 微架构层面的纳秒级损耗被外存 I/O 完全掩盖。然而在当今 NVMe SSD（单盘百万级 IOPS、数 GB/s 顺序吞吐）以及服务器大内存普及的背景下，数据大量常驻内存。学术界（如 Peter Boncz、Thomas Neumann）测试表明：**在纯内存 OLAP 查询中，火山模型高达 80%~90% 的 CPU 周期被虚函数跳转、指令缓存缺失与解释开销白白消耗，真正用于数据有效计算的时钟周期不足 10%！**
-:::
 
 ---
 
-### 2.2 物化模型（Materialization Model / Operator-at-a-time）
+### 2.2 物化模型
 
 ![物化模型算子全量输出与内存暂存机制](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6847f00d6297e.png)
 
@@ -302,7 +284,7 @@ class VectorizedFilter(VectorizedOperator):
         batch = self.child.next_batch()
         if batch is None:
             return None
-        
+
         # 在紧凑连续的原生数组内执行平坦循环（Flat Loop）
         out_batch = Chunk()
         for i in range(batch.size):
@@ -371,8 +353,8 @@ Neumann 提出的颠覆性思路是：**将控制流反转为推式驱动（Push
 为了深刻理解 JIT 编译执行如何颠覆传统数据库架构，我们剖析一段典型的多算子组合聚合查询在 JIT 编译器眼中的蜕变过程：
 
 ```sql
-SELECT SUM(salary * 1.1) 
-FROM emp 
+SELECT SUM(salary * 1.1)
+FROM emp
 WHERE dept = 'Eng' AND age > 30;
 ```
 
@@ -421,9 +403,9 @@ return sum;
 
 ---
 
-## 3. 底层访问方法与扫描加速技术（Access Methods & Data Skipping）
+## 3. 底层访问路径与扫描加速技术（Access Methods & Data Skipping）
 
-访问方法（Access Methods）决定了执行引擎如何从底层存储管理器与缓冲池中提取物理数据。在任何现代引擎中，顺序扫描（Sequential Scan）与索引扫描（Index Scan）是两大基石。
+访问路径（Access Methods）决定了执行引擎如何从底层存储管理器与缓冲池中提取物理数据。在任何现代引擎中，顺序扫描（Sequential Scan）与索引扫描（Index Scan）是两大基石。
 
 ### 3.1 顺序扫描的工业级优化策略
 
@@ -501,6 +483,7 @@ def eval_ast_node(node, tuple_data):
 
 1. **常量折叠（Constant Folding）**：
    优化器在执行计划预处理阶段，识别出所有由纯常量组成的子表达式并提前求值。例如：
+   
    ```sql
    -- 原始 SQL
    WHERE UPPER(col1) = UPPER('wutang') AND salary > 2000 * 12
@@ -509,7 +492,7 @@ def eval_ast_node(node, tuple_data):
    WHERE UPPER(col1) = 'WUTANG' AND salary > 24000
    ```
    常量折叠消除了每行执行时无休止的字符串大写转换与重复乘法计算。
-
+   
 2. **公共子表达式消除（Common Subexpression Elimination / CSE）**：
    识别查询树中重复出现的复杂计算逻辑，在内存中仅计算一次并将其缓存在临时计算槽位供多次复用。例如：
    ```sql
@@ -592,8 +575,8 @@ def eval_ast_node(node, tuple_data):
 > “给所有薪资低于 25,000 美元的员工加薪 10%。”
 
 ```sql
-UPDATE Employee 
-SET salary = salary * 1.1 
+UPDATE Employee
+SET salary = salary * 1.1
 WHERE salary < 25000;
 ```
 
@@ -772,22 +755,22 @@ func (f *Filter) Close() {
 
 ### 8.1 必读奠基论文与经典文献
 
-1. **火山迭代模型开山文献**：  
-   Goetz Graefe.  
-   *“Volcano — An Extensible and Efficient Query Evaluation System”*.  
-   IEEE Transactions on Knowledge and Data Engineering (TKDE), 6(1): 120–135, 1994.  
+1. **火山迭代模型开山文献**：
+   Goetz Graefe.
+   *“Volcano — An Extensible and Efficient Query Evaluation System”*.
+   IEEE Transactions on Knowledge and Data Engineering (TKDE), 6(1): 120–135, 1994.
    *(以及奠基性综述: Goetz Graefe, “Query Evaluation Techniques for Large Databases”, ACM CSUR 1993)*
-2. **向量化执行模型开山之作**：  
-   Peter Boncz, Marcin Zukowski, Niels Nes.  
-   *“MonetDB/X100: Hyper-Pipelining Query Execution”*.  
+2. **向量化执行模型开山之作**：
+   Peter Boncz, Marcin Zukowski, Niels Nes.
+   *“MonetDB/X100: Hyper-Pipelining Query Execution”*.
    In Proceedings of the 2nd Biennial Conference on Innovative Data Systems Research (CIDR), 2005.
-3. **数据中心 JIT 动态代码生成奠基文献**：  
-   Thomas Neumann.  
-   *“Efficiently Compiling Efficient Query Plans for Modern Hardware”*.  
+3. **数据中心 JIT 动态代码生成奠基文献**：
+   Thomas Neumann.
+   *“Efficiently Compiling Efficient Query Plans for Modern Hardware”*.
    Proceedings of the VLDB Endowment (PVLDB), 4(9): 539–550, 2011.
-4. **编译与向量化融合架构前沿探索**：  
-   Prasanth Menon, Todd C. Mowry, Andrew Pavlo.  
-   *“Relaxed Operator Fusion for In-Memory Databases: Making Compilation, Vectorization, and Prefetching Work Together At Last”*.  
+4. **编译与向量化融合架构前沿探索**：
+   Prasanth Menon, Todd C. Mowry, Andrew Pavlo.
+   *“Relaxed Operator Fusion for In-Memory Databases: Making Compilation, Vectorization, and Prefetching Work Together At Last”*.
    Proceedings of the VLDB Endowment (PVLDB), 11(1): 1–13, 2017.
 
 ---
@@ -807,29 +790,3 @@ func (f *Filter) Close() {
 - **异象普适性**：只要一个修改语句中包含对修改目标表的扫描谓词，且写操作发生在扫描操作完全终结之前，万圣节问题在任何存储引擎中均可能复现；
 - **现代系统的绝对免疫机制**：现代主流数据库普遍基于**快照隔离（Snapshot Isolation / MVCC）**机制消解该问题。当执行更新查询时，扫描算子仅能读取该事务或该 SQL 语句启动瞬间的静态物理快照（Read View）。写操作所产生的新元组或新数据版本带有更新的提交时间戳（Transaction Timestamp），对于当前语句的扫描游标而言天然属于“未来的不可见数据”，从存储引擎底层彻底杜绝了无限自我繁殖的可能。
 
----
-
-## 9. 本讲总结与全书知识拓扑
-
-本讲系统解构了现代数据库执行引擎从底层微架构物理特性、经典处理模型、访问加速到上层流水线调度的宏伟演进脉络。
-
-纵观数据库内核半个世纪的执行机制演变，系统设计的重心发生了深刻的位移：从 20 世纪磁盘 I/O 稀缺时代对内存占用的极致压榨与抽象接口的通用追求，转向现代服务器高带宽、大内存、多核与复杂缓存层级下对指令级并行（IPC）、CPU 缓存命中率与 SIMD 硬件利用率的极限挖掘。
-
-下图系统呈现了本讲核心算子流派与关键架构机制的全局知识拓扑：
-
-```text
-+-----------------------------------------------------------------------------------------+
-|                                现代执行引擎核心架构拓扑                                 |
-|                                                                                         |
-|   经典行式迭代 ------------> 火山模型 (Volcano) --------> 极低内存，但面临虚函数风暴    |
-|   事务点查优化 ------------> 物化模型 (Materialization) --> 单次调用，但大数据面临 OOM   |
-|   现代通用分析 ------------> 向量化执行 (Vectorized) -----> 批次 Chunk，SIMD 与缓存亲和 |
-|   单核极限性能 ------------> JIT 代码生成 (Compilation) -> 推式流水线，寄存器全生命周期 |
-|   粗粒度扫描跳过 ----------> 区域映射 (Zone Maps) --------> Min-Max 统计实现页面级剪枝  |
-|   数据更新安全隔离 --------> 快照隔离与两阶段物化 --------> 彻底消灭万圣节问题循环      |
-+-----------------------------------------------------------------------------------------+
-```
-
-从火山模型到向量化与 JIT 编译，数据库执行引擎完成了向现代硬件微架构的全面蜕变；而 Pipeline Breaker 与万圣节问题的深度剖析，则为我们勾勒出执行引擎与存储事务层交界处的坚实物理边界。
-
-在下一讲（第 10 讲）中，我们将把视野上升至整个关系数据库内核中最具智力挑战与数学魅力的战略大脑：**查询优化器：规则与代价（Query Optimization: Cost Models & Selinger DP）**，深入探讨优化器如何借助单表直方图统计信息、物理代价估算模型与 Selinger 经典动态规划连接定序算法，在数以万计的等价物理算子树中，精准搜寻并决策出代价最低的黄金执行计划！

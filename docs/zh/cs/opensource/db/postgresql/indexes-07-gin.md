@@ -35,11 +35,11 @@ GIN 索引本质上分两层：
 create table ts(doc text, doc_tsv tsvector);
 
 insert into ts(doc) values
-  ('Can a sheet slitter slit sheets?'), 
+  ('Can a sheet slitter slit sheets?'),
   ('How many sheets could a sheet slitter slit?'),
   ('I slit a sheet, a sheet I slit.'),
-  ('Upon a slitted sheet I sit.'), 
-  ('Whoever slit the sheets is a good sheet slitter.'), 
+  ('Upon a slitted sheet I sit.'),
+  ('Whoever slit the sheets is a good sheet slitter.'),
   ('I am a sheet slitter.'),
   ('I slit sheets.'),
   ('I am the sleekest sheet slitter that ever slit sheets.'),
@@ -64,7 +64,7 @@ create index on ts using gin(doc_tsv);
 ```text
    TID  | mani | slitter | consistency
 -------+------+---------+----------------
- (0,1) |    f |       T |              f 
+ (0,1) |    f |       T |              f
  (0,2) |    T |       T |              T
  (1,2) |    f |       T |              f
  (1,3) |    f |       T |              f
@@ -163,8 +163,8 @@ create extension btree_gin;
 create index on routes_t using gin(days_of_week, departure_city);
 
 explain (costs off)
-select * from routes_t 
-where days_of_week = ARRAY[2,4,7] 
+select * from routes_t
+where days_of_week = ARRAY[2,4,7]
 and departure_city = 'Moscow';
 ```
 
@@ -183,18 +183,18 @@ and departure_city = 'Moscow';
 
 ```sql
 create table routes_jsonb as
-  select to_jsonb(t) route 
+  select to_jsonb(t) route
   from (
       select departure_airport_name, arrival_airport_name, days_of_week
-      from routes 
+      from routes
       order by flight_no limit 4
   ) t;
 
 create index on routes_jsonb using gin(route);
 
-explain (costs off) 
-select jsonb_pretty(route) 
-from routes_jsonb 
+explain (costs off)
+select jsonb_pretty(route)
+from routes_jsonb
 where route @> '{"days_of_week": [5]}';
 ```
 
@@ -221,7 +221,7 @@ select * from gin_metapage_info(get_raw_page('mail_messages_tsv_idx',0));
 
 ## 属性核对
 
-**访问方法级**：`can_order`: 不支持；`can_unique`: 不支持；`can_multi_col`: 支持；`can_exclude`: 不支持。
+**访问路径级**：`can_order`: 不支持；`can_unique`: 不支持；`can_multi_col`: 支持；`can_exclude`: 不支持。
 
 **索引级**：`clusterable`: 不支持；`index_scan`: **不支持**（GIN 只能整体构建位图后批量返回，无法像 B-tree 那样逐个 TID 返回）；`bitmap_scan`: 支持；`backward_scan`: 不适用（因为只支持位图扫描，反向遍历的概念本身就不成立）。
 

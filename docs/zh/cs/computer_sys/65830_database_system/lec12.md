@@ -31,7 +31,7 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 
 ## 课前阅读与文献研读 (Reading Assignment)
 
-> 本讲核心必读文献。Kung & Robinson 1981 划时代论文，详尽解构乐观并发控制（OCC）的读-验证-写三阶段、时间戳分配与天然死锁免疫（Deadlock-Free）特性。  
+> 本讲核心必读文献。Kung & Robinson 1981 划时代论文，详尽解构乐观并发控制（OCC）的读-验证-写三阶段、时间戳分配与天然死锁免疫（Deadlock-Free）特性。
 > 📖 **文献研读入口**：[必读论文精读：Optimistic Concurrency Control（Kung-Robinson 乐观并发控制奠基之作）](./paper/optimistic_concurrency_control_kung.md)
 
 ## 核心机制与讲义正文
@@ -160,7 +160,7 @@ OCC 在读密集、低争用工况下能够释放出超过每秒千万次事务�
 ### 3.2 黄金法则：读写并发的终极解耦
 
 MVCC 最伟大的工程价值在于彻底消除了读写互斥：
-> **读事务永远不需要申请排他锁，读操作绝不阻塞任何并发写操作；**  
+> **读事务永远不需要申请排他锁，读操作绝不阻塞任何并发写操作；**
 > **写事务只需要在最新物理版本上加排他标记，写操作绝不阻塞任何并发读操作！**
 
 只读长查询（如报表统计）进入系统后，只需基于快照沿着历史版本链追溯属于自己时间区间的有效版本，无论外界写入事务如何翻天覆地并发提交，长查询看到的数据库状态始终凝固在它启动的那一刻，彻底终结了读写死锁。
@@ -224,12 +224,12 @@ $$\text{Business Invariant}: \quad \text{医院每时每刻必须保证至少有
     步骤 1: SELECT COUNT(*) FROM Doctors WHERE On_Call = TRUE;
             -- T1 在其快照中读到: Alice=TRUE, Bob=TRUE (统计值为 2 人)
             -- 业务逻辑判定: 2 > 1，允许请假!
-  
+
   T2 (Bob 的请假事务):
     步骤 2: SELECT COUNT(*) FROM Doctors WHERE On_Call = TRUE;
             -- T2 也在其快照中读到: Alice=TRUE, Bob=TRUE (统计值为 2 人)
             -- 业务逻辑判定: 2 > 1，允许请假!
-  
+
   T1 步骤 3:
     UPDATE Doctors SET On_Call = FALSE WHERE Doctor = 'Alice';
     COMMIT;  -- 成功提交!
@@ -429,8 +429,8 @@ flowchart TD
 
 ## 详细机制推导与原版课堂图解
 
-> MIT 6.5830 / 6.5831 · Database Systems · 第 12 讲  
-> 核心教材：*Readings in Database Systems* (5th Edition, Red Book)  
+> MIT 6.5830 / 6.5831 · Database Systems · 第 12 讲
+> 核心教材：*Readings in Database Systems* (5th Edition, Red Book)
 > 配套实验：GoDB (Go-based Database Engine)
 
 ## 事务
@@ -461,13 +461,13 @@ BEGIN
         FROM emp
         JOIN manages ON NEW.eid = manages.eid AND emp.eid = manages.eid
         LIMIT 1;
-        
+
         -- 检查员工工资是否超过经理工资(如果没有经理, mgr_sal is NULL)
-        IF mgr_sal < NEW.salary THEN 
+        IF mgr_sal < NEW.salary THEN
             RAISE EXCEPTION 'employee cannot make more than manager';
         END IF;
     END IF;
-    
+
     RETURN NEW;
 END;
 
@@ -825,7 +825,7 @@ Solution：
 
 调度的概念提供了一种机制表达和推测（可能）当前事务的执行状态。串行调度（serial schedule）是说每个事务的所有操作连续出现，比如在`REPORTSUM`之后`TRANSFER`串行执行如下
 $$
-r_0[A] \rightarrow 
+r_0[A] \rightarrow
 w_0[A] \rightarrow
 r_0[B] \rightarrow
 w_0[B] \rightarrow
@@ -838,7 +838,7 @@ $$
 
 例如，图 1 中展示的 `TRANSFER` 和 `REPORTSUM` 的交错执行将产生以下调度：
 $$
-r_0[A] \rightarrow 
+r_0[A] \rightarrow
 w_0[A] \rightarrow
 r_1[A] \rightarrow
 r_1[B] \rightarrow
@@ -854,7 +854,7 @@ $$
 
 基于此等价调度的概念，如果一个调度等价于某个串行调度，则称该调度是可串行的。例如，以下并发调度是可串行的，因为它与调度 (1) 等价。
 $$
-r_0[A] \rightarrow 
+r_0[A] \rightarrow
 w_0[A] \rightarrow
 r_1[A] \rightarrow
 r_0[B] \rightarrow

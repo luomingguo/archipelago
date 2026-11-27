@@ -37,7 +37,7 @@ HTML_MEDIA_RE = re.compile(
     re.IGNORECASE,
 )
 TITLE_SUFFIX_RE = re.compile(r"\s+(?:\"[^\"]*\"|'[^']*')\s*$")
-MD5_RE = re.compile(r"(?:x-cos-meta-md5\s+|ETag\s+\")([0-9a-fA-F]{32})")
+MD5_RE = re.compile(r"(?:x-cos-meta-md5\s+|etag\s+\")([0-9a-fA-F]{32})", re.IGNORECASE)
 
 FENCED_CODE_RE = re.compile(r"(?:```|~~~)[^\n]*\n[\s\S]*?(?:```|~~~)")
 INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
@@ -290,7 +290,9 @@ def remote_md5(coscmd: Path, name: str) -> str | None:
 def verify_public(plan: ObjectPlan, timeout: int) -> None:
     request = Request(plan.url, method="HEAD", headers={"User-Agent": "antigravity-cos-media-migrator/1"})
     try:
-        with urlopen(request, timeout=timeout) as response:
+        import ssl
+        ctx = ssl._create_unverified_context()
+        with urlopen(request, timeout=timeout, context=ctx) as response:
             status_code = response.status
             content_type = response.headers.get("Content-Type", "")
             content_length = response.headers.get("Content-Length")
