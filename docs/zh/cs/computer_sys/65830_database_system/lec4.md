@@ -1,12 +1,11 @@
 ---
-title: '数据库内部架构：存储与缓冲池'
+title: 数据库内部架构：存储与缓冲池
 type: lecture
 lecture: 4
-tags: [dbms-architecture, storage-manager, buffer-pool, process-models]
+tags: [数据库架构, 存储管理, 缓冲池, 进程模型]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 4 数据库内部架构：存储与缓冲池
 
 ## TL;DR
@@ -340,8 +339,6 @@ DBMS 不再直接存储元组，而是只记录**对元组的更改日志**。�
 
   <img src="https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66987fccb325e.png" alt="截屏2024-07-18 10.36.47" style="zoom: 50%;" />
 
-
-
 #### 树形文件组织
 
 todo
@@ -484,8 +481,6 @@ DBMS 希望元组在内存中是按字对齐（word-aligned）的，这样 CPU �
 - 锁用于保护数据库中的逻辑内容（如元组、表、数据库等），防止其他事务并发访问导致冲突；由用户事务或者系统内部事务持有；锁通常持有到事务结束；锁可以靠死锁检测或预防来解决
 - 闩锁用于保护内部数据结构（比如，页表、缓冲池中的页、B+树节点等），由线程持有（OS朋友会叫他锁、或者互斥锁）；闩锁只在很短的临界区内持有；闩锁一般没有检测机制，要靠固定的加锁顺序等编码纪律来避免
 
-
-
 ### 锁的接口
 
 **2PL接口**
@@ -498,8 +493,6 @@ DBMS 希望元组在内存中是按字对齐（word-aligned）的，这样 CPU �
 - `unlock(lockname, tid)`：用于较低的隔离级别，提前释放单个锁。
 - `lock_upgrade(lockname, tid, newmode)：在不释放原锁的情况下升级锁模式，符合 2PL。
 - `condition_lock(lockname, tid, mode)`（可选）：立即返回是否加锁成功，失败时不排队等待。
-
-
 
 ### 锁的数据结构
 

@@ -1,11 +1,10 @@
 ---
-title: 'Optimistic Concurrency Control：Kung-Robinson 乐观并发控制奠基之作'
+title: Optimistic Concurrency Control：Kung-Robinson 乐观并发控制奠基之作
 type: paper
-tags: [concurrency-control, occ, validation-phase, optimistic-locking]
+tags: [并发控制, 乐观并发控制, 验证阶段, 乐观锁]
 status: complete
 source: 'https://www.eecs.harvard.edu/~htk/publication/1981-tods-kung-robinson.pdf'
 ---
-
 # Optimistic Concurrency Control：Kung-Robinson 乐观并发控制奠基之作
 
 > **论文作者**：H. T. Kung, John T. Robinson  

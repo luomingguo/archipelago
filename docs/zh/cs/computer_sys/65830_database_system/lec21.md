@@ -1,12 +1,11 @@
 ---
-title: '高级基数估计与概率概要算法'
+title: 高级基数估计与概率概要算法
 type: lecture
 lecture: 21
-tags: [cardinality-estimation, hyperloglog, bloom-filter, count-min-sketch]
+tags: [基数估计, HyperLogLog, 布隆过滤器, Count-Min-Sketch]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 21 高级基数估计与概率概要算法
 
 ## TL;DR

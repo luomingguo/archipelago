@@ -1,15 +1,22 @@
 ---
-title: '分析型数据库：列式存储'
+title: 分析型数据库：列式存储
 type: lecture
 lecture: 10
-tags: [column-store, olap, c-store, late-materialization]
+tags: [列式存储, OLAP, C-Store, 延迟物化]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 10 列式存储
 
 > 📖 **文献研读入口**：[必读论文精读：C-Store：列式存储数据库架构开山之作](./paper/cstore_column_store.md)
+
+## TL;DR
+
+**数据模型与物理存储必须协同设计：** 星型/雪花模型（Star/Snowflake Schemas）从逻辑上组织分析数据，而列式存储从物理上优化扫描与聚合。
+
+**没有免费的午餐：** 列存储通过牺牲单行随机写入性能，换取了极致的分析读取吞吐量与存储压缩率。
+
+**现代融合趋势：** 借助 WOS/ROS 混合架构、LSM-Tree 后台合并，以及 Parquet + Iceberg/Delta Lake 湖仓一体架构，现代数据系统正在不断弥合高吞吐写入与极速列式分析之间的鸿沟
 
 ## 一、典型的数据库架构
 
@@ -78,8 +85,6 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 | **易用性**            | 查询语句非常简单                                | 查询语句较为复杂                                       |
 | **适用场景**          | 当维度表的行数相对较少时，适合使用星型模式      | 当维度表规模非常庞大时，使用雪花模式能有效节省空间     |
 
-
-
 ### 银河模式 / 事实星座模式
 
 - **两个事实表**：
@@ -115,9 +120,84 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 - **钻过 (Drill across)**：涉及（跨越）多个事实表的查询。
 - **钻透 (Drill through)**：穿透数据立方体的最底层，直接查询其底层的关系型数据表（通常使用 SQL）。
 
+## 高效数据加载：Apache Parquet
 
+Parquet 是一种面向列的（列式）文件格式，在存储表格数据方面比 CSV 高效得多。最初由 Twitter 和 Cloudera 联合开发，灵感源自 Google Dremel 论文（2010），现已成为大数据生态系统中最主流的开源列式文件格式。
 
+相比 csv， Parquet 用二进制表示存储进行存储卡，具有特征：
 
+- 使用更小的空间占用
+- 不需要将字符串转换为内部数据类型（写入时已保存精确的二进制类型，读取即用）
+- 不需要进行文本解析或错误检测（省去了按逗号分隔、转义引号等解析开销）
+- 面向列存储（Column-oriented），使得访问列的子集（只读取某几列）速度快得多
+
+![木质拼花地板 Parquet，呼应 Parquet 的名称由来](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261128013133675.png)
+
+### Parquet 格式
+
+![展示 Parquet “先水平切分、再垂直切分”的混合存储结构)](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261128013304495.png)
+
+数据被划分为多组行集合，称为 行组（*Row Groups*），在每个行组内部，来自不同列的数据被分开独立存储。
+
+上面的结构示意图：
+
+- H
+
+利用文件头（Header），无需扫描整个文件（不像 CSV），就能高效读取任意列子集或行子集，在一个行组内部，每一列的数据都集中存储在一起。
+
+### 第 57 页：Parquet 文件的混合存储架构 (Parquet File Layout)
+
+*(注：此页展示 Parquet “先水平切分、再垂直切分”的混合存储结构)*
+
+- **行组（Row Group）：**
+  - 水平切分单元（通常默认大小为 **128 MB** 或 **512 MB**，包含数十万至数百万行记录），是并行读取和分布式任务调度的基本单位
+- **列块（Column Chunk）：**
+  - 在每个行组内部，数据按列**垂直切分**，每一列的数据连续存放在一起，形成一个列块
+- **数据页（Page）：**
+  - 每个列块进一步划分为多个较小的**数据页（Page，通常为 8 KB 至 1 MB）**，数据页是压缩和编码的最小基本单元
+
+### 第 58 页：数据页（Page）内部结构 (Parquet Page Structure)
+
+- **一个数据页（Page）由两部分组成：**
+  1. **页头（Page Header）：** 记录未压缩大小、压缩后大小、该页包含的记录行数、编码方式以及最小/最大值统计信息
+  2. **编码后的数据流（Encoded Values）：**
+     - **重复级别（Repetition Levels, R）** —— 用于还原嵌套数组/列表结构
+     - **定义级别（Definition Levels, D）** —— 用于表示嵌套字段或可空字段（`NULL`）的层级深度
+     - **实际数据值（Values）** —— 经过字典/RLE/位打包编码并压缩后的列数据
+
+### 第 59 页：Parquet 文件尾与元数据（File Footer & Metadata）
+
+- **为什么元数据放在文件末尾（Footer）而不是开头？**
+  - 写入文件时，在所有数据写完之前无法预先知道各个行组和列块的精确字节偏移量及最大/最小值统计信息；将元数据写在文件尾部（Footer），使得文件可以**一次性顺序流式写入**（非常契合 HDFS 和 S3 对象存储的追加/单次上传特性）
+- **Parquet 文件物理布局顺序：**
+  - `[Magic Number "PAR1"]` →\rightarrow→ `[Row Group 1]` →\rightarrow→ `[Row Group 2]` →\rightarrow→ `...` →\rightarrow→ `[File Metadata（Schema、行组偏移量、统计信息）]` →\rightarrow→ `[Footer 长度（4 字节）]` →\rightarrow→ `[Magic Number "PAR1"]`
+- **读取流程：** 查询引擎首先直接定位到文件末尾，读取最后 8 字节获取 Footer 长度，随后仅需一次 I/O 即可将整个 File Metadata 加载到内存中
+
+### 第 60 页：利用统计信息进行数据跳过（Data Skipping / Zone Maps）
+
+- **多层级统计信息（Min / Max / Null Count）：**
+  - Parquet 在 **行组（Row Group）** 和 **数据页（Page）** 两个层级上，都会为每一列记录该范围内的**最小值（Min）**、最大值（Max）以及 **空值数量（Null Count）**
+- **谓词下推与数据跳过示例：**
+  - 假设查询条件为 `WHERE age > 50`
+  - 查询引擎先检查 Footer 元数据：如果发现 `Row Group 1` 中 `age` 列的 `Max = 45`，引擎会**直接跳过整个 `Row Group 1`**，甚至无需发起读取该行组数据的磁盘或网络请求！
+
+### 第 61 页：布隆过滤器与页索引（Bloom Filters & Page Index）
+
+- **Min-Max 统计信息的局限性：**
+  - 如果数据未按过滤列排序（例如随机分布的 `user_id` 或哈希值），每个行组的 `[Min, Max]` 区间可能都覆盖了绝大部分值域，导致 Min-Max 无法有效跳过数据块
+- **Parquet 的进阶加速索引：**
+  - **列索引与偏移索引（Column Index & Offset Index）：** 集中存储在 Footer 附近，让引擎无需扫描整个列块就能直接定位并跳过不满足条件的数据页（Page-level skipping）
+  - **布隆过滤器（Bloom Filter）：** 为高基数列（如 UUID、邮箱、订单号）生成概率型数据结构，在执行等值查询（`WHERE user_id = 'xyz'`）时，能以极低空间开销快速判断某个值**绝对不存在**于当前行组中，从而跳过整个行组
+
+### 第 62 页：行组大小（Row Group Size）的工程权衡 (Row Group Size Trade-offs)
+
+- **较大的行组（如 512 MB – 1 GB）：**
+  - **优点：** 连续读取吞吐量高，跨多行的字典编码和 RLE 压缩率更好，Footer 元数据体积更小
+  - **缺点：** 粒度太粗导致数据跳过（Data Skipping）效果变差（只要有一行命中就得读入整个大行组），且写入时需要占用更大的内存缓冲区
+- **较小的行组（如 16 MB – 64 MB）：**
+  - **优点：** 过滤跳过更精准，写入内存占用低
+  - **缺点：** 在 S3 等对象存储上会产生大量碎小的范围读取请求（HTTP GET IOPS 开销增大），且压缩率有所下降
+- **行业经验法则：** 在生产环境中通常将 Parquet 行组大小设置为 **128 MB 至 256 MB** 作为最佳平衡点
 
 ## 3. 直接在压缩数据上计算与物化策略大决战
 

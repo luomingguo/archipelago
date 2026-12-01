@@ -115,7 +115,7 @@ flowchart TD
 
 1940 年代之后，由冯·诺依曼等人奠定的**存储程序计算机（Stored-program Computers）** 诞生了。其革命性突破在于：**指令本身也被视为普通数据存储在内存中！**
 
-![存储程序计算机示意](/Users/mac/Library/Application Support/typora-user-images/image-20261113023914904.png)
+![存储程序计算机示意](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261113023914904.png)
 
 计算机内部包含三大核心部件：
 - **内存（Memory）**：存放数据与程序指令的物理单元；

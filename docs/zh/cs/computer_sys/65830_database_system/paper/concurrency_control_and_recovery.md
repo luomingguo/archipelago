@@ -1,11 +1,10 @@
 ---
-title: 'Concurrency Control and Recovery：事务并发控制与故障恢复理论基石'
+title: Concurrency Control and Recovery：事务并发控制与故障恢复理论基石
 type: paper
-tags: [concurrency-control, strict-2pl, serializability, crash-recovery]
+tags: [并发控制, 严格2PL, 可串行化, 故障恢复]
 status: complete
 source: 'https://www.cs.cmu.edu/~15712//papers/franklin97concurrency.pdf'
 ---
-
 # Concurrency Control and Recovery：事务并发控制与故障恢复理论基石
 
 > **论文作者**：Michael J. Franklin  

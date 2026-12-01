@@ -1,11 +1,10 @@
 ---
-title: 'C-Store：列式存储数据库架构开山之作'
+title: C-Store：列式存储数据库架构开山之作
 type: paper
-tags: [column-store, olap, data-compression, late-materialization]
+tags: [列式存储, OLAP, 数据压缩, 延迟物化]
 status: complete
 source: 'https://web.stanford.edu/class/cs345d-01/rl/cstore.pdf'
 ---
-
 # C-Store：列式存储数据库架构开山之作
 
 > **论文作者**：Mike Stonebraker, Daniel J. Abadi, Adam Batkin, Xuedong Chen, Mitch Cherniack, Miguel Ferreira, Edmond Lau, Amerson Lin, Sam Madden, Elizabeth O'Neil, Pat O'Neil, Alex Rasin, Nga Tran, Stan Zdonik  

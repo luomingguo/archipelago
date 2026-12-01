@@ -1,15 +1,14 @@
 ---
-title: 'A Relational Model of Data for Large Shared Data Banks：关系数据模型开山之作'
+title: A Relational Model of Data for Large Shared Data Banks：关系数据模型开山之作
 type: paper
-tags: [relational-model, codd-1970, relational-algebra, data-independence, normal-form]
+tags: [关系模型, Codd关系模型, 关系代数, 数据独立性, 数据库范式]
 status: complete
 source: 'https://dl.acm.org/doi/10.1145/362384.362685'
 ---
-
 # 关系数据模型开山之作
 
 > **论文作者**：Edgar F. Codd（E. F. Codd，IBM 圣何塞研究实验室）  
-> **发表出处**：*Communications of the ACM* (CACM), Volume 13, Issue 6, June 1970, pp. 377–387 
+> **发表出处**：*Communications of the ACM* (CACM), Volume 13, Issue 6, June 1970, pp. 377–387
 
 ## TL;DR
 
@@ -239,12 +238,6 @@ Codd 提出了数据独立性体系中最激动人心的工程维度——**增�
 - **编程抽象级别**：层次模型是底层的、过程式的游标操作（DL/1）；关系模型是高阶的、数学化的集合关系代数演算。
 
 ---
-
-
-
-
-
-
 
 ::: insight 穿越时空的数学理性之光
 重读 Edgar F. Codd 1970 年的这篇奠基之作，最令人震撼的不是其对具体数据结构的推演，而是其**超前于那个时代的绝对理性与深刻洞察力**。

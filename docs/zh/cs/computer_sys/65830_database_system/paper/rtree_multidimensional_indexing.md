@@ -1,11 +1,10 @@
 ---
 title: 'The R*-Tree 与外存索引机制：高维空间检索与 B+ 树物理存储'
 type: paper
-tags: [indexing, b-plus-tree, r-star-tree, spatial-database, access-methods]
+tags: [索引, B+树, R树, 空间数据库, 访问路径]
 status: complete
 source: 'https://dl.acm.org/doi/10.1145/93597.98741'
 ---
-
 # The R*-Tree 与外存索引机制：高维空间检索与 B+ 树物理存储
 
 > **论文作者**：Norbert Beckmann, Hans-Peter Kriegel, Ralf Schneider, Bernhard Seeger（德国慕尼黑大学）与 Alex Petrov（*Database Internals*）  

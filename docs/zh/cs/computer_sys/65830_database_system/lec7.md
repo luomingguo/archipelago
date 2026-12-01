@@ -1,12 +1,11 @@
 ---
-title: '连接算法与物理执行'
+title: 连接算法与物理执行
 type: lecture
 lecture: 7
-tags: [join-algorithms, hash-join, sort-merge-join, grace-hash-join]
+tags: [连接算法, 哈希连接, 排序归并连接, Grace哈希连接]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 7 连接算法与物理执行
 
 ## TL;DR

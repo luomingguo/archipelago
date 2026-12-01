@@ -2,11 +2,10 @@
 title: 故障恢复II
 type: lecture
 lecture: 14
-tags: [aries-algorithm, compensation-log-record, repeat-history, undo-redo]
+tags: [ARIES, 补偿日志, 重演历史, Undo-Redo]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 14 故障恢复II
 
 ## TL;DR

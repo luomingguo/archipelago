@@ -1,22 +1,17 @@
 ---
-title: '查询执行引擎与算子处理'
+title: 查询执行引擎与算子处理
 type: lecture
 lecture: 6
-tags: [query-execution, volcano-model, vectorization, jit-compilation]
+tags: [查询执行, 火山模型, 向量化执行, JIT编译]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 6 查询执行
-
-
 
 >本讲核心必读文献（第 3、4.6-4.8 节）。系统掌握声明式 SQL 从 AST 抽象语法树、逻辑代数重写到火山模型（Volcano Iterator Model）物理算子拉取的全套执行管道。
 >📖 **文献研读入口**：[必读论文精读：Architecture of a Database System（查询编译优化与火山迭代执行引擎）](./paper/architecture_of_a_database_system.md)
 
 ## TL;DR
-
-
 
 ## 一、回顾
 
@@ -30,8 +25,6 @@ WHERE S.value > 100
 
 **查询树结构**：从底向上依次为：扫描表 `S` → 过滤 `value > 100` → 与表 `R` 进行连接（`R.id = S.id`）→ 投影（$\pi_{R.id, S.cdate}$）。
 
-
-
 （DBMS）的处理模型定义了系统如何执行查询计划，以及如何将数据从一个算子传递到下一个算子。
 
 **不同工作负载（workloads）之间的权衡**：
@@ -39,8 +32,6 @@ WHERE S.value > 100
 - **联机事务处理（OLTP）**：查询小、耗时短、重复性高、高并发。
 - **联机分析处理（OLAP）**：查询庞大且复杂，通常需要扫描整张表。
 - 传统的 DBMS 试图同时兼顾两者，但较新的系统几乎都会针对其中一种进行专门优化。
-
-
 
 ## 二、查询处理
 
@@ -57,8 +48,6 @@ DBMS的处理模型定义了系统如何执行查询计划，以及如何将数�
 - **方法 #2：物化模型（Materialization Model）** —— 较少见
 - **方法 #3：向量化模型（Vectorized Model）** —— 常见
 
-
-
 ### 迭代器模型
 
 迭代器模型也被称为火山模型，每个查询计划节点都实现一个 `Next()` 函数：
@@ -68,7 +57,7 @@ DBMS的处理模型定义了系统如何执行查询计划，以及如何将数�
 
 每个算子还会实现 `Init()` 和 `Close()` 函数，类似于面向对象中的构造函数和析构函数，但作用于算子。
 
-![控制流与数据流图示](/Users/mac/Library/Application Support/typora-user-images/image-20261127234311809.png)
+![控制流与数据流图示](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261127234311809.png)
 
 展示自顶向下的控制流（调用 `Next()`）和自底向上的数据流（每次向上传递**单个元组**）：
 
@@ -77,10 +66,6 @@ DBMS的处理模型定义了系统如何执行查询计划，以及如何将数�
 3. **扫描 R**：遍历表 `R` 中的每个元组 `t` 并输出 `emit(t)`。
 4. **过滤算子（Filter）**：循环调用 `child.Next()`，若满足条件 `evalPred(t)`（即 `value > 100`）则输出 `emit(t)`。
 5. **扫描 S**：遍历表 `S` 中的每个元组 `t` 并输出 `emit(t)`。
-
-
-
-
 
 ### 2.1 火山迭代模型
 
@@ -187,8 +172,6 @@ class NestedLoopJoinExec(VolcanoOperator):
 1. **极低内存占用与流式计算（Pipelining）**：无需在中间算子间分配大型中间缓冲区，元组像水流一样逐行在管道中穿梭，内存中通常仅需保留当前处理的一行元组；
 2. **极速首包响应（Fast First Tuple / LIMIT 优化）**：执行 `SELECT * FROM tbl LIMIT 1` 时，顶层根算子只需调用一次 `next()` 获取首行即可立即终止整棵树的执行，避免了无意义的全量扫描；
 3. **高度正交与模块化（Composability）**：所有算子遵循严格同构的接口协议，优化器可以任意排列、嵌套和组合物理算子树，算子实现完全解耦。
-
-
 
 ---
 
@@ -483,7 +466,7 @@ def eval_ast_node(node, tuple_data):
 
 1. **常量折叠（Constant Folding）**：
    优化器在执行计划预处理阶段，识别出所有由纯常量组成的子表达式并提前求值。例如：
-   
+
    ```sql
    -- 原始 SQL
    WHERE UPPER(col1) = UPPER('wutang') AND salary > 2000 * 12
@@ -492,7 +475,7 @@ def eval_ast_node(node, tuple_data):
    WHERE UPPER(col1) = 'WUTANG' AND salary > 24000
    ```
    常量折叠消除了每行执行时无休止的字符串大写转换与重复乘法计算。
-   
+
 2. **公共子表达式消除（Common Subexpression Elimination / CSE）**：
    识别查询树中重复出现的复杂计算逻辑，在内存中仅计算一次并将其缓存在临时计算槽位供多次复用。例如：
    ```sql
@@ -789,4 +772,3 @@ func (f *Filter) Close() {
 #### 思考题 3：万圣节问题（Halloween Problem）在现代分布式数据库或列存储架构中是否依然存在？系统是如何实现完全免疫的？
 - **异象普适性**：只要一个修改语句中包含对修改目标表的扫描谓词，且写操作发生在扫描操作完全终结之前，万圣节问题在任何存储引擎中均可能复现；
 - **现代系统的绝对免疫机制**：现代主流数据库普遍基于**快照隔离（Snapshot Isolation / MVCC）**机制消解该问题。当执行更新查询时，扫描算子仅能读取该事务或该 SQL 语句启动瞬间的静态物理快照（Read View）。写操作所产生的新元组或新数据版本带有更新的提交时间戳（Transaction Timestamp），对于当前语句的扫描游标而言天然属于“未来的不可见数据”，从存储引擎底层彻底杜绝了无限自我繁殖的可能。
-

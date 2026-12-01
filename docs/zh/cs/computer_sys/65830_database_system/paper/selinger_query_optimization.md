@@ -1,11 +1,10 @@
 ---
-title: 'Access Path Selection：Selinger 关系查询优化器奠基之作'
+title: Access Path Selection：Selinger 关系查询优化器奠基之作
 type: paper
-tags: [query-optimizer, cost-model, dynamic-programming, access-path]
+tags: [查询优化, 代价模型, 动态规划, 访问路径]
 status: complete
 source: 'https://dl.acm.org/doi/10.1145/582095.582099'
 ---
-
 # Access Path Selection：Selinger 关系查询优化器奠基之作
 
 > **论文作者**：Patricia G. Selinger, Morton M. Astrahan, Donald D. Chamberlin, Raymond A. Lorie, Thomas G. Price  

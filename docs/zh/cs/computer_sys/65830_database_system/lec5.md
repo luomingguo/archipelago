@@ -1,27 +1,18 @@
 ---
-title: '索引机制与访问路径'
+title: 索引机制与访问路径
 type: lecture
 lecture: 5
-tags: [indexing, b-plus-tree, access-methods, hash-index]
+tags: [索引, B+树, 访问路径, 哈希索引]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 5 索引机制与访问路径
-
-
 
 > 本讲官方研读体系覆盖外存存储引擎经典教材与高维空间索引划时代文献，深入理解 B+ 树物理页面排布与多维空间剪枝：
 > 1. 📖 **外存 B+ 树物理结构与多维空间索引**：[The R*-Tree 与外存索引机制：高维空间检索与 B+ 树物理存储](./paper/rtree_multidimensional_indexing.md)（Beckmann et al. SIGMOD 1990 与 Petrov *Database Internals* 第 2 章）
 > 2. 📖 **数据库系统架构全景**：[Architecture of a Database System：关系型数据库系统架构设计全景](./paper/architecture_of_a_database_system.md)（Hellerstein, Stonebraker, Hamilton 2007）
 
 ## TL;DR
-
-
-
-
-
-
 
 ## 一、回顾
 
@@ -35,8 +26,6 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 - 缓冲区管理器（*Buffer Manager*）
 - 事务管理器（*Txn Manager*）
 - 日志管理器（*Log Manager*）
-
-
 
 **表结构：**
 
@@ -68,15 +57,11 @@ HAVING count(*) > 7
 
 - **物理规划 (Physical planning)：** 算子具体实现与访问路径选择（索引 vs. 堆文件）
 
-
-
 ## 二、访问路径
 
 访问路径就是访问数据库中记录的方式。
 
 ### 堆扫描
-
-
 
 ```sql
 SELECT * FROM Employees WHERE salary BETWEEN 50000 AND 80000;
@@ -86,9 +71,7 @@ SELECT * FROM Employees WHERE salary BETWEEN 50000 AND 80000;
 
 注：图里的 R1、R2、R3…… 只是记录在文件里的物理存放顺序，也就是它们在第几页、第几个槽位，和任何字段的值都无关。所以“有顺序”是指存储和读取上有先后。
 
-
-
-![堆扫描示例](/Users/mac/Library/Application Support/typora-user-images/image-20261127134802148.png)
+![堆扫描示例](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261127134802148.png)
 
 > 表数据：不一定是堆文件
 >
@@ -98,16 +81,12 @@ SELECT * FROM Employees WHERE salary BETWEEN 50000 AND 80000;
 > | 索引组织表（聚簇索引） | **整行数据直接放在 B+ 树叶子节点**          | MySQL InnoDB、SQLite 默认表、SQL Server 聚簇表       |
 > | LSM 树                 | 内存表加磁盘上的多层有序文件                | RocksDB、Cassandra                                   |
 
-
-
 ### 索引介绍
 
 索引建立了从 键（key）到记录ID（record IDs）的映射。键由元组（记录）中的一个或者多个构建而成。索引有多种类型，包括树形索引（最常见的是 B+树）和哈希索引。
 
 - 索引查找（*Index Lookups*）即点查询（*point queries*），两种索引类型（树和哈希）均支持，例如`SELECT * FROM emp WHERE id=1`
 - 索引扫描（*Index Scan*），即范围查询（*range queries*），需要树形索引，例如`SELECT * FROM emp WHERE sal > 10k AND sal < 100K`
-
-
 
 #### 主索引 vs 二级索引
 
@@ -117,19 +96,13 @@ SELECT * FROM Employees WHERE salary BETWEEN 50000 AND 80000;
 
 若该表在 `salary` 属性上事先构建了辅助索引（如 B+ 树），执行引擎则将过滤谓词下推到索引树中。首先从常驻内存的根节点出发，经过对数级高度（通常仅需 2~3 次内部路由比较）直接定位到目标数据所在的叶子节点物理槽位。
 
-
-
 #### 聚簇索引
 
-数据表按照索引键（通常是主键）指定的排序顺序进行物理存储。 
+数据表按照索引键（通常是主键）指定的排序顺序进行物理存储。
 
 - 要么对堆文件（Heap File）进行排序，要么将数据直接存储在磁盘索引的叶子节点中
 
 部分 DBMS 强制始终使用聚簇索引（例如 MySQL），并非所有数据库都支持聚簇索引
-
-
-
-
 
 #### 覆盖索引
 
@@ -143,8 +116,6 @@ CREATE INDEX idx_foo ON foo (a, b);
 SELECT b FROM foo
 WHERE a = 123;
 ```
-
-
 
 #### 复合索引
 
@@ -162,16 +133,12 @@ CREATE INDEX my_idx ON xxx (a, b DESC, c NULLS FIRST);
 - `WHERE a = 1 AND b = 2`：完全命中（最左前缀匹配）；
 - `WHERE b = 2 AND c = 3`：**极少支持**！因为 B+ 树的第一级排序基准是 `a`，在 `a` 未知的情况下，`b` 和 `c` 在全局范围内是无序乱跳的。
 
-
-
 #### 索引的权衡
 
 相比全表扫描：
 
 - 高效的点查找
 - 高效的范围扫描（针对树形索引）
-
-
 
 为什么不给所有列都建索引**？**
 
@@ -180,15 +147,9 @@ CREATE INDEX my_idx ON xxx (a, b DESC, c NULLS FIRST);
 - 通常会增加一层访问间接性（需要通过指针二次跳转）
 - 通常会引入随机 I/O 访问
 
-
-
 **人类（或自动化助手）负责指定数据库的物理设计**（存储布局、索引等）
 
 **DBMS 的职责是根据代价选择最佳的访问路径**
-
-
-
-
 
 **Study Break**
 
@@ -205,10 +166,6 @@ $$1 \times 10^{-6} B + 1 \times 10^{-9} B > 10$$
 $$B > 9.99 \times 10^6\text{ 字节}$$
 
 **结论：** 当目标数据量**大于 10 MB**（仅占 10 GB 总表的 0.1%）时，直接扫描整张 10 GB 的表反而比走索引更便宜。
-
-
-
-
 
 ### 哈希索引
 
@@ -229,9 +186,6 @@ $$B > 9.99 \times 10^6\text{ 字节}$$
   - Ronald Fagin 等人提出了可扩展哈希（Extendible Hashing）。其核心机制是将哈希表拆分为两级结构：常驻内存的小型目录数组（Directory）与实际存放数据的外存数据桶页（Bucket Pages），并引入全局深度（Global Depth: $G$）与局部深度（Local Depth: $L$​）
     - **全局深度 $G$**：表示目录索引使用的二进制哈希前缀位数，目录共有 $2^G$ 个插槽；
     - **局部深度 $L$**：表示当前物理数据桶所依据的哈希前缀位数。当多个目录指针指向同一个桶时，必定有 $L < G$。
-
-
-
 
 ### B树索引
 
@@ -254,8 +208,6 @@ $$B > 9.99 \times 10^6\text{ 字节}$$
 - 每个拥有 $k$ 个键的内部节点，都有 $k + 1$ 个非空子节点。
 - 针对大块数据的读写进行了优化。
 
-
-
 **节点结构**
 
 ![B+ 树在数据库磁盘页中的物理组织与叶子兄弟链表结构](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6852e4d819bb8.png)
@@ -266,8 +218,6 @@ $$B > 9.99 \times 10^6\text{ 字节}$$
   - **值 (Values)** 根据节点是 内部节点 还是 叶子节点 而有所不同
   - 数组（通常）按键的排序顺序存储
 - **叶子节点**存储的是**记录 ID (record IDs)** 或**实际数据 (actual data)**
-
-
 
 #### B+ 树不变量
 
@@ -280,8 +230,6 @@ $$B > 9.99 \times 10^6\text{ 字节}$$
 ![B+ 树组合索引前缀匹配机制示意图](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6852e4e65d9d0.png)
 
 #### B 树的分裂与合并
-
-
 
 ![满叶子节点分裂与中间键向父节点提升过程](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66b59b7bdf88b.png)
 
@@ -296,17 +244,9 @@ $$B > 9.99 \times 10^6\text{ 字节}$$
 
 ![内部节点合并时父节点分隔键下沉降级过程](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66b598edbcf5c.png)
 
-
-
-
-
 ### 高维空间索引
 
 虽然 B+ 树在一维标量数据（整数、时间戳、单字段字符串）上表现完美，但在地理空间数据（经纬度坐标）、CAD 几何体、多维点集检索中，一维索引彻底失效。
-
-
-
-
 
 为什么一维 B+ 树在高维/空间多维查询中失效？
 
@@ -327,8 +267,6 @@ WHERE x BETWEEN 10 AND 20
 ![B+ 树在 (X, Y) 复合索引上的二维点分布与扫描示意](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66beeeda8c343.png)
 
 ![B+ 树二维范围查询导致全量 X 扫描的问题示意](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66beef6b75513.png)
-
-
 
 空间划分 vs 数据划分路线对决
 
@@ -360,8 +298,6 @@ WHERE x BETWEEN 10 AND 20
 ![四叉树 Quad-Tree 空间递归四分象限网格切分](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66bef1298a2d8.png)
 
 ![四叉树多层节点与对应物理空间划分拓扑](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66bef152928a1.png)
-
-
 
 R-Tree（Guttman 1984）物理拓扑与查询剪枝
 

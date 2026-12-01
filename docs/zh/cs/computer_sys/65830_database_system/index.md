@@ -1,13 +1,12 @@
 ---
-title: '主页 ｜ 6.5830 数据库系统（Spring 2026）'
+title: 主页 ｜ 6.5830 数据库系统（Spring 2026）
 type: course
-course: '6.5830 数据库系统（Spring 2026）'
+course: 6.5830 数据库系统（Spring 2026）
 course_id: '6.5830'
-tags: [relational-database, query-optimizer, transaction-processing, distributed-database]
+tags: [关系数据库, 查询优化, 事务处理, 分布式数据库]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # 6.5830 数据库系统（Spring 2026）
 
 > MIT CSAIL 数据系统组（Data Systems Group）研究生/本科生高阶核心课程  
@@ -16,18 +15,16 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 
 ## TL;DR
 
-
+- 系统讲授关系数据库内核从数据模型、存储与索引、查询执行与优化，到事务并发与 ARIES 恢复的全栈机制。
+- 覆盖并行与分布式数据库、列式存储 OLAP、向量检索与存算分离云原生数据库（Snowflake / Aurora）架构。
+- 结合 *Readings in Database Systems*（Red Book）经典论文精读与 GoDB 教学内核实践，面向系统级工程实现。
 
 ## 课程介绍
-
-
 
 ### 先修课程
 
 - 6.1210 算法导论
 - 6.1800 计算机系统导论
-
-
 
 ### 课程描述
 
@@ -35,18 +32,12 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 
 课堂涵盖数据库工程设计领域的经典主题：数据模型；数据库与模式设计；范式规范化与完整性约束；查询物理执行与向量化引擎；查询编译优化与代价模型估计；事务并发处理（ACID）；故障恢复算法（预写日志与 ARIES）；隔离级别与最终一致性；分布式、并行与无共享（Shared-Nothing）数据库；列式存储与 OLAP 分析型架构；流式处理；高维向量数据库检索；以及云原生“存算分离”数据库架构服务。
 
-
-
 ### 参考教材
 
 - **核心必读文献集**：*Readings in Database Systems*（俗称 **Red Book 红宝书**，Peter Bailis, Joseph M. Hellerstein, Michael Stonebraker 编著，第 5 版）；
 - **现代内核参考**：Alex Petrov *Database Internals: A Deep Dive into How Distributed Data Systems Work*。
 
-
-
 ## 课程内容全景
-
-
 
 | 讲次 | 讲义标题 | 核心知识体系与技术焦点 | 配套实验与资料 |
 | :--- | :--- | :--- | :--- |
@@ -72,8 +63,6 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 | [Lec 20](./lec20.md) | 云原生数据库：Aurora 与 Snowflake | 存算分离架构、Aurora 存储下推、Snowflake 微分区 | [必读: Snowflake 云原生数仓](./paper/snowflake_elastic_data_warehouse.md) |
 | [Lec 21](./lec21.md) | 高级基数估计与概率概要算法 | 等深直方图、HyperLogLog、Count-Min Sketch、布隆过滤器 | [研读: 基数估计与概率概要算法](./paper/selinger_query_optimization.md) |
 | [Lec 22](./lec22.md) | 语义算子与数据库内置 AI | 大模型端到端推断下推、语义 Join、自然语言查询算子 |  |
-
-
 
 ### 阅读任务
 

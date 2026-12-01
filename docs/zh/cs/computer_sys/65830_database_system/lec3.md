@@ -2,20 +2,18 @@
 title: 模式设计
 type: lecture
 lecture: 3
-tags: [schema-design, er-modeling, recursive-query, hierarchical-data]
+tags: [模式设计, ER模型, 递归查询, 层次数据]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/lectures/lec3.pdf'
 ---
-
 # Lec 3 Schema 设计
 
+## TL;DR
 
-
-
-
-
-
-
+- ER 图以实体、属性、关系与基数（`1:N`、`N:N`、全部参与及递归关系）抽象业务语义，并按规范规则映射为关系表与外键约束。
+- 函数依赖（FD）与阿姆斯特朗公理形式化刻画属性决定关系，用于诊断非规范化表带来的插入、删除与更新异常。
+- BCNF 要求所有非平凡函数依赖的决定因子均为超键，可彻底消除函数依赖冗余且保证无损分解，但未必保持依赖。
+- 3NF 允许主属性相关例外以保证无损连接和依赖保持，工程上常在事务写入安全性与查询关联代价之间权衡取舍。
 
 ## 数据库设计和规范化
 
@@ -29,9 +27,7 @@ source: 'https://dsg.csail.mit.edu/6.5830/lectures/lec3.pdf'
   - **包含（contains）：** 动物（$n$）—— 笼子（$1$）（每只动物在 1 个笼子里；每个笼子有多个动物）
   - **照看（keeps）：** 饲养员（$n$）—— 笼子（$n$）（饲养员照看多个笼子；笼子由多个饲养员照看）
 
-![E-R图](/Users/mac/Library/Application Support/typora-user-images/image-20261126233230174.png)
-
-
+![E-R图](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126233230174.png)
 
 ### ER 图
 
@@ -47,8 +43,6 @@ source: 'https://dsg.csail.mit.edu/6.5830/lectures/lec3.pdf'
 - **$N:1$：** 每位饲养员照看 0 个或多个笼子；每个笼子由 0 个或 1 个饲养员照看。
 - **$N:N$：** 每位饲养员照看 0 个或多个笼子；每个笼子由 0 个或多个饲养员照看。
 
-
-
 进阶 ER 建模
 
 **递归关系（例如 `Supervises` 监督）：** 每位饲养员（`Supervisor` 主管，1）可以监督 0 个或多个其他饲养员（`Supervisee` 下属，N）。
@@ -57,9 +51,7 @@ source: 'https://dsg.csail.mit.edu/6.5830/lectures/lec3.pdf'
 
 **关系属性（Relationship attributes）：** 附加在菱形关系上的属性，例如照看时间（`keepTime`）
 
-![进阶 ER 建模](/Users/mac/Library/Application Support/typora-user-images/image-20261126233650319.png)
-
-
+![进阶 ER 建模](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126233650319.png)
 
 ### 关系表
 
@@ -68,15 +60,13 @@ source: 'https://dsg.csail.mit.edu/6.5830/lectures/lec3.pdf'
 - **饲养员表（`Keepers`）：**`Keepers: (ID, age, ... supervisor REFERENCES Keepers.ID ...)`*(注：主管与下属为 $1:N$ 联系，直接在饲养员表中添加外键 `supervisor` 引用自身的 `ID`)*
 - **笼子表（`Cages`）：**`Cages: (keptby NOT NULL REFERENCES Keepers.id, keepTime, ...)`*(注：笼子全部参与且为 $N:1$ 联系，将照看人 `keptby` 和联系属性 `keepTime` 直接合并进 `Cages` 表，且约束为非空 `NOT NULL`)*
 
-
-
 考虑一个关于“人及其爱好”的数据库
 
 - **人（Person）：** 社保号（`SSN`，主键）、姓名（`Name`）、地址（`Address`）
 - **爱好（Hobby）：** 名称（`Name`，主键）、花费（`Cost`）
 - **联系：** $n:n$（多对多）—— 人有姓名和地址，爱好有花费；一个人可以有多个爱好，一个爱好也可以被多个人喜欢。
 
-![人、爱好的ER图](/Users/mac/Library/Application Support/typora-user-images/image-20261126235321711.png)
+![人、爱好的ER图](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126235321711.png)
 
 尝试1：将所有属性合并在一张大宽表中
 
@@ -101,11 +91,9 @@ source: 'https://dsg.csail.mit.edu/6.5830/lectures/lec3.pdf'
 - **插入异常：** 如果我们想添加一个没有任何爱好的人怎么办？能用 `NULL` 吗？问题在于 `Hobby` 是主键的一部分（主键不能为空）！
 - **解决方法：** **“规范化（Normalize）”！**
 
-
-
 爱好数据库——尝试 2
 
-![一种错误的拆分方式](/Users/mac/Library/Application Support/typora-user-images/image-20261126235843078.png)
+![一种错误的拆分方式](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126235843078.png)
 
 一种错误的拆分方式：
 
@@ -114,8 +102,6 @@ source: 'https://dsg.csail.mit.edu/6.5830/lectures/lec3.pdf'
 **表 2：** `(SSN, Name, Address, Cost)`
 
 **问题：** 这是一种“有损分解（*Lossy decomposition*）”——虽然消除了冗余，但我们丢失了部分信息（无法再知道每种具体“爱好”对应的“花费”是多少）
-
-
 
 **规范化（Normalized）：** 指一种满足以下条件的关系模式：
 
@@ -126,10 +112,6 @@ source: 'https://dsg.csail.mit.edu/6.5830/lectures/lec3.pdf'
 
 - 通过 **ER 图** 设计
 - 使用 **函数依赖（functional dependencies）** 和 **范式（normal forms）** 推导
-
-
-
-
 
 将包含 `(SSN, Name, Address, Hobby, Cost)` 的宽表按照 ER 图拆分为 3 张表：：
 
@@ -144,8 +126,6 @@ source: 'https://dsg.csail.mit.edu/6.5830/lectures/lec3.pdf'
     - 单独的 `SSN` 推不出 `Hobby`，因为一个人可以有多个爱好（比如 123 有 dolls 和 bugs）。
     - 单独的 `Hobby` 也推不出 `SSN`，因为一个爱好可以属于多个人（比如 dolls 属于 123 和 456）。
     - 所以两列合起来才是主键
-
-
 
 > 为什么会产生数据冗余？
 
@@ -173,8 +153,6 @@ source: 'https://dsg.csail.mit.edu/6.5830/lectures/lec3.pdf'
 
   **ER 图标注：** ER 图会强制数据库设计者在建模时明确这一点！
 
-
-
 ### BC范式
 
 BC范式（*Boyce-Codd Normal Form, BCNF*），对于包含形如 $X \rightarrow Y$ 的函数依赖的关系表 $R$​，当且仅当每个函数依赖都满足以下两个条件之一时，它才符合 **BCNF**：
@@ -186,13 +164,9 @@ BC范式（*Boyce-Codd Normal Form, BCNF*），对于包含形如 $X \rightarrow
 
 **如何转换为 BCNF：** 创建形如 $XY$ 的子表（即让一个或多个函数依赖的左侧 $X$ 成为新表的主键），不断重复直到所有表都符合 BCNF，这样做能有效消除冗余，同时保留（绝大多数）函数依赖。
 
-
-
 #### BC范式化
 
 **一句话理解**： 找到一个"决定者不是键"的依赖 X → Y，就把它单独拆成一张表；剩下的部分保留 X 作为连接点。重复这个过程，直到所有表都满足 BCNF。
-
-
 
 **算法步骤**
 
@@ -209,8 +183,6 @@ BC范式（*Boyce-Codd Normal Form, BCNF*），对于包含形如 $X \rightarrow
 > 💡 **为什么这样拆一定是无损的？**
 >  两张表的公共属性正好是 X，而 X 是表 ① 的键。公共属性是其中一张表的键，连接回去就不会产生多余的元组，所以分解是无损的。
 
-
-
 示例：爱好数据库
 
 **简写**：S = SSN，H = Hobby，N = Name，A = Addr，C = Cost
@@ -223,7 +195,7 @@ BC范式（*Boyce-Codd Normal Form, BCNF*），对于包含形如 $X \rightarrow
 
 **分解过程**
 
-```
+```text
           (S, H, N, A, C)
            │  按 S → N,A 拆
      ┌─────┴──────┐
@@ -249,8 +221,6 @@ BC范式（*Boyce-Codd Normal Form, BCNF*），对于包含形如 $X \rightarrow
 
 ✅ 这和用 ER 图拆出来的三张表完全一样：**按函数依赖推导和按 ER 建模殊途同归。**
 
-
-
 **检查：有没有丢失依赖？**
 
 原表的主键依赖是 `S, H → N, A, C`。它被拆散到了不同的表里，但**仍然可以推导出来**：
@@ -262,8 +232,6 @@ BC范式（*Boyce-Codd Normal Form, BCNF*），对于包含形如 $X \rightarrow
 结论：每张表各自守住自己的依赖（`S → N, A` 在人表里，`H → C` 在爱好表里），合起来就能保证原来的所有约束，**依赖没有丢失**。
 
 > ⚠️ 这只是这个例子运气好。BCNF 分解**一定无损**，但**不一定保持依赖**。反例是"学生–课程–老师"：`Teacher → Course`，`Student, Course → Teacher`。
-
-
 
 ### BCNF vs. 3NF
 
@@ -295,10 +263,6 @@ CREATE TABLE pizza {
 - `ID, Type -> {}` （注：由主键 `(id, type)` 唯一确定该行）
 - `Type -> topping` （注：每种类型只对应一种固定配料，如 Cheese 总是对应 Mozzarella，违背了 BCNF 条件）
 
-
-
-
-
 ### 3NF 与 BCNF 的取舍
 
 |          | BCNF               | 3NF                |
@@ -312,8 +276,6 @@ CREATE TABLE pizza {
 - 没有绝对的优劣，按需求选择：
   - 更看重**约束能被数据库直接保证**：选 3NF。
   - 更看重**完全没有冗余**：选 BCNF。
-
-
 
 ## 课后深度思考题
 

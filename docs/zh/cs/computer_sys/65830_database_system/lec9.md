@@ -1,12 +1,11 @@
 ---
-title: '模式设计与范式理论'
+title: 模式设计与范式理论
 type: lecture
 lecture: 9
-tags: [functional-dependencies, normalization, bcnf, third-normal-form]
+tags: [函数依赖, 数据库范式, BCNF, 3NF]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 9 模式设计与范式理论
 
 ## TL;DR

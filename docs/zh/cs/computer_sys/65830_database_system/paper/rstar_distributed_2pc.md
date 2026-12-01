@@ -1,11 +1,10 @@
 ---
 title: 'Distributed Transaction Management in R*：两阶段提交协议与优化变体'
 type: paper
-tags: [distributed-transactions, two-phase-commit, atomic-commit, presumed-abort]
+tags: [分布式事务, 2PC, 原子提交, 假定中止]
 status: complete
 source: 'https://www.cs.cmu.edu/~15721-f24/papers/2PC.pdf'
 ---
-
 # Distributed Transaction Management in R*：两阶段提交协议与优化变体
 
 > **论文作者**：C. Mohan, Bruce Lindsay, R. Obermarck  

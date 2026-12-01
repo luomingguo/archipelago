@@ -1,12 +1,11 @@
 ---
-title: '乐观并发控制与快照隔离'
+title: 乐观并发控制与快照隔离
 type: lecture
 lecture: 12
-tags: [optimistic-concurrency-control, snapshot-isolation, write-skew, multiversion-concurrency]
+tags: [乐观并发控制, 快照隔离, 写倾斜, MVCC]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 12 乐观并发控制与快照隔离
 
 ## TL;DR

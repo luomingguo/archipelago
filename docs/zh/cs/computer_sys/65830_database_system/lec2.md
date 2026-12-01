@@ -1,19 +1,21 @@
 ---
-title: 'SQL II'
+title: SQL II
 type: lecture
 lecture: 2
-tags: [modern-sql, window-functions, relational-algebra, query-rewrite]
+tags: [SQL, 窗口函数, 关系代数, 查询重写]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 2 SQL II
 
+## TL;DR
 
+- 声明式 SQL 通过表别名消除自连接歧义，并以 `GROUP BY` 分组与 `HAVING` 组后过滤完成聚合计算。
+- 外连接（`LEFT`/`RIGHT`/`FULL OUTER JOIN`）保留未匹配行并填充 `NULL`，`EXISTS` 与 `IN` 等嵌套子查询可等价重写为连接以利于优化。
+- 公用表表达式（CTE）与 `WITH RECURSIVE` 借助基础情况与递归步迭代收敛至不动点，原生表达图与层次遍历。
+- 窗口函数（`OVER (PARTITION BY ... ORDER BY ...)`）配合 `ROWS BETWEEN` 窗口帧，在不折叠分组行的前提下完成排名、跨行对比与滑动均值计算。
 
-
-
-
+## 扩展版动物园示例与声明式查询
 
 ![扩展版动物园数据库](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695ead864fcb.png)
 
@@ -71,8 +73,6 @@ WHERE bldg = 32;
 
 ## 别名与歧义
 
-
-
 ![截屏 2024-02-18 21.30.26](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695f062a140d.png)
 
 **示例： 查找照看熊的所有饲养员**
@@ -88,8 +88,6 @@ Where species = 'bear'
 
 不清楚这里的 `name` 指的是哪张表的列（`keepers` 和 `animals` 表都有 `name` 列）。
 
-
-
 ```sql
 SELECT animals.name
 FROM keepers JOIN keeps ON id = kid
@@ -99,8 +97,6 @@ WHERE species = 'bear'
 ```
 
 **问题：** 这样改依然不对（它返回的是动物的名字，而不是饲养员的名字；应改为 `keepers.name`）
-
-
 
 > 测验： 查找由 Jane 照看的笼子；
 > ```
@@ -116,8 +112,6 @@ WHERE species = 'bear'
 > **C.** `keepers JOIN keeps ON id = kid JOIN cages ON cageno = no`
 >
 > D. `cages JOIN keepers ON keepers.id = cages.no JOIN keeps ON cageno = no`
-
-
 
 ## 聚合
 
@@ -153,8 +147,6 @@ GROUP BY no
 
 结果：笼子 6 的 `COUNT` 正确显示为 **0**
 
-
-
 > [!IMPORTANT]
 >
 > count(*)， 所有行都被统计（包括 NULL）
@@ -180,8 +172,6 @@ T1 OUTER JOIN T2 ON pred
 ```
 
 即把左联结果表+右联结果表组合在一起，然后过滤掉重复的
-
-
 
 ### 内联（默认）
 
@@ -233,8 +223,6 @@ WHERE bear_animals.species = 'Bear'
 
 ![截屏 2024-07-16 17.59.46](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6696449ba2f3d.png)
 
-
-
 ## 嵌套查询
 
 ```sql
@@ -256,9 +244,7 @@ JOIN (
 ON giraffe_keepers.id = bear_keepers.id
 ```
 
-每个查询的结果本质上都是一张关系表（relation / table）。任何可以使用表的地方，都可以直接放一个查询！   
-
-
+每个查询的结果本质上都是一张关系表（relation / table）。任何可以使用表的地方，都可以直接放一个查询！  
 
 ### 使用公共表表达式（CTEs）简化查询
 
@@ -282,9 +268,7 @@ FROM bear_keepers JOIN giraffe_keepers
   ON giraffe_keepers.id = bear_keepers.id
 ```
 
-优势：当同一个子查询结果需要在多个地方被引用时，CTE 比嵌套查询更清晰好用。   
-
-
+优势：当同一个子查询结果需要在多个地方被引用时，CTE 比嵌套查询更清晰好用。  
 
 SQL 可以变得非常复杂。需求：编写一条 SQL 查询，找出由“照看长颈鹿的饲养员”所照看的（其他）动物
 
@@ -307,8 +291,6 @@ FROM animals JOIN giraffe_keeper_cages
   ON cageno = acageno
 WHERE species != 'Giraffe'
 ```
-
-
 
 ### 5.2 核心窗口函数分类对照表
 
@@ -355,15 +337,11 @@ SELECT sum(n) FROM t;
 
 依此类推，经过 $n_3$、$n_4$​ 等不断迭代（`1, 2, 3, 4, 5 ...`），直到满足终止条件 `n < 100` 为止。
 
-
-
 一些逻辑问题用递归表达起来出奇地简单，例如：数独求解器：
 
 - `input(sud)`：题目编码（用 `.` 代表空格）。
 - `digits(z, lp)`：生成数字 `1-9` 的表。
 - `x(s, ind)`：在位置 `ind` 处为 `.` 寻找一个满足数独约束（行、列、3×3 宫格均不重复）的数字 `z`，不断递归填满所有空格，直到 `ind = 0` 输出最终解。
-
-
 
 递归查询（传染病追踪完整 SQL），需求——找出所有曾与可能生病的饲养员或动物有过接触的动物。
 
@@ -404,8 +382,6 @@ JOIN sick_keepers ON sick_id = kid
 
 假设我想创建一张表，计算每个笼子动物数量的累计总和（running sum）
 
-
-
 | **笼子编号 (CageID)** | **动物数量 (Animal_Count)** | **累计总和 (Running_Sum)** |
 | --------------------- | --------------------------- | -------------------------- |
 | 1                     | 2                           | 2                          |
@@ -414,14 +390,12 @@ JOIN sick_keepers ON sick_id = kid
 | 4                     | 1                           | 5                          |
 | 5                     | 2                           | 7                          |
 
-
-
 - 表结构：`times (hour int, minute int, animalid int)`
 - 用常规 SQL 来写非常棘手，思路是：按 `hour, minute` 排序，对每一行 `X`，统计 `hour <= X.hour` 且 `minute <= X.minute` 的行数：
 
 SQL
 
-```
+```sql
 SELECT hour, minute,
   (SELECT count(*)
    FROM times t2
@@ -437,13 +411,11 @@ ORDER BY hour, minute
   - 如果我们想计算喂食时间的 **7 天移动平均值（7 day moving average）** 呢？
   - 结论：在常规 SQL 中处理有序数据通常非常痛苦……
 
-
-
 窗口函数（基本语法与 `RANK()`）
 
 SQL
 
-```
+```sql
 SELECT x, y, ..., window_func(params)
   OVER (PARTITION BY alist1 ORDER BY alist2)
 ```
@@ -458,7 +430,7 @@ SELECT x, y, ..., window_func(params)
 
   SQL
 
-  ```
+  ```sql
   SELECT hour, minute, RANK() OVER (ORDER BY hour, minute) FROM times
   ```
 
@@ -470,7 +442,7 @@ SELECT x, y, ..., window_func(params)
 
   SQL
 
-  ```
+  ```sql
   SELECT animalid, hour, minute,
     RANK() OVER (PARTITION BY animalid ORDER BY hour, minute)
   FROM times
@@ -485,19 +457,17 @@ SELECT x, y, ..., window_func(params)
 - `sum() / count() / avg()`：分区内所有行的总和 / 计数 / 平均值。
   - 对于这类聚合函数，`OVER` 子句还可以包含一个**窗口帧（frame）**，用于定义参与计算的分区子集（见下一页示例）。
 
-### 
-
-
+###
 
 需求： 基于带有喂食量 `qty` 的 `times` 表：
 
-![窗口函数示例](/Users/mac/Library/Application Support/typora-user-images/image-20261127122048941.png)
+![窗口函数示例](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261127122048941.png)
 
 1. **累积分布 `cume_dist()`：**
 
    SQL
 
-   ```
+   ```sql
    SELECT hour, min, cume_dist() OVER (ORDER BY hour, min) AS c FROM times
    ```
 
@@ -507,7 +477,7 @@ SELECT x, y, ..., window_func(params)
 
    SQL
 
-   ```
+   ```sql
    SELECT hour, min, qty, lag(qty, 1) OVER (ORDER BY hour, min) AS lag FROM times
    ```
 
@@ -517,7 +487,7 @@ SELECT x, y, ..., window_func(params)
 
    SQL
 
-   ```
+   ```sql
    SELECT hour, min, avg(qty)
      OVER (ORDER BY hour, min ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)
      AS rolling_avg
@@ -526,13 +496,9 @@ SELECT x, y, ..., window_func(params)
 
    - **标注：** `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW` 称为**窗口帧子句（Frame Clause）**，它定义了一个包含“前 2 行到当前行”的滑动窗口（sliding window）。
 
-
-
-
-
 **题目：** 编写一条使用窗口函数的 SQL 查询，计算今天与一周前销售额之间的差值（假设每天 1 行数据）。
 
-![题目表](/Users/mac/Library/Application Support/typora-user-images/image-20261127122216304.png)
+![题目表](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261127122216304.png)
 
 ```sql
 SELECT date, sales, sales - lag(sales, 7) OVER (ORDER BY date) AS difference

@@ -1,12 +1,27 @@
+---
+title: 'Architecture of a Database System：查询执行器（4.4 节）'
+type: paper
+tags: [查询执行, 迭代器模型, 缓冲池, 万圣节问题]
+status: complete
+source: 'http://db.cs.berkeley.edu/papers/fntdb07-architecture.pdf'
+---
+
 # 4.4 查询执行器
+
+## TL;DR
+
+- 查询执行器接收确定性算子数据流图，通过统一的 `init` / `get_next` / `close` 迭代器模型实现单线程拉取式执行。
+- 控制流与数据流耦合后无需算子间队列和速率匹配，并可通过交换迭代器（Exchange）透明扩展至并行与网络推送执行。
+- 传输中元组采用 BP-元组（直接引用缓冲池并维持 pin 计数）与 M-元组（堆内拷贝），在内存拷贝开销与页面驻留时间之间权衡。
+- 同表混合读写可能触发“万圣节问题”，需通过禁用被更新列索引、RID 物化或底层多版本机制保证更新可见性语义。
+
+## 迭代器模型与执行机制
 
 查询执行器运行在一个完全确定下来的查询计划之上。该计划通常是一个有向数据流图（directed dataflow graph），将封装了基表访问与各类查询执行算法的算子（operator）连接在一起。在部分系统中，优化器已经将该数据流图编译为底层的操作码（op-codes），此时查询执行器本质上就是一个运行时解释器。而在另一些系统中，查询执行器接收数据流图的表示形式，并根据图结构递归地调用各个算子的过程。下文我们将重点讨论后一种情况，因为操作码方式本质上只是把这里描述的逻辑编译成了程序。
 
 大多数现代查询执行器都采用了最早在关系型系统中使用的**迭代器模型**（iterator model）。用面向对象的方式来描述迭代器最为直观。图 4.2 给出了迭代器的简化定义：
 
-C++
-
-```
+```cpp
 class iterator {
     iterator &inputs[];
     void init();
@@ -54,7 +69,7 @@ class iterator {
 
 SQL
 
-```
+```sql
 UPDATE EMP
 SET salary = salary * 1.1
 WHERE salary < 20000

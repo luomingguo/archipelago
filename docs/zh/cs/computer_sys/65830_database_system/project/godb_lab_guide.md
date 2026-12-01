@@ -1,10 +1,9 @@
 ---
 title: GoDB 数据库内核实验全通关指南
 type: project
-tags: [godb, lab-assignment, buffer-pool-lab, query-engine-lab]
+tags: [GoDB, 内核实验, 缓冲池, 查询执行]
 status: complete
 ---
-
 # GoDB 数据库内核实验全通关指南（GoDB Architecture and Lab Guide）
 
 > MIT 6.5830 / 6.5831 · Course Projects & Labs  

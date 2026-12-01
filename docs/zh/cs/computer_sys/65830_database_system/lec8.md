@@ -1,12 +1,11 @@
 ---
-title: '查询优化器：规则与代价'
+title: 查询优化器：规则与代价
 type: lecture
 lecture: 8
-tags: [query-optimizer, cost-model, dynamic-programming, cardinality-estimation]
+tags: [查询优化, 代价模型, 动态规划, 基数估计]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 8 查询优化
 
 ## 一、回顾
@@ -31,13 +30,11 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 
 ## 二、查询优化
 
-查询优化目标：找到成本最低的查询计划。 
+查询优化目标：找到成本最低的查询计划。
 正如我们之前讨论的，存在许多种可能的成本函数，实现这一目标需要具备两个能力：
 
 1. 评估单个查询计划的成本
 2. 枚举（遍历）所有可能的计划选项
-
-
 
 ### 成本估算
 
@@ -51,8 +48,6 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 - 对于**其他算子**：等于选择率（*Selectivity*） $\times$ 子节点的输出大小。
   - **选择率：** 算子输出的数据占输入数据大小的比例。
   - **连接选择率：** 相对于笛卡尔积大小的比例。
-
-
 
 #### 示例
 
@@ -71,9 +66,7 @@ AND emp.eid = kids.eid
 - $\vert{}emp\vert{} = 10\text{K}$ 条记录 $= 100$ 页 $= 1\text{ MB}$
 - $\vert{}kids\vert{} = 30\text{K}$ 条记录 $= 300$ 页 $= 3\text{ MB}$​（`kids` 表含外键，平均每个员工有 3 个孩子）
 
-
-
-![逻辑计划树](/Users/mac/Library/Application Support/typora-user-images/image-20261127180210744.png)
+![逻辑计划树](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261127180210744.png)
 
 *(图注数据：底层 `dept` 100 条，`emp` 10K 条；经过 `sal > 10k` [选择率 0.1] 过滤后剩 1000 条；与 `dept` 做 `dno=dno` 连接 [选择率 $\frac{1000}{100 \times 1000} = 0.01$] 后得 1000 条；再与 `kids` [30000 条] 做 `eno=eno` 连接后得 3000 条)*
 
@@ -82,8 +75,6 @@ AND emp.eid = kids.eid
 - 用什么**连接顺序？** 为什么不先连接 `kids` 和 `emp`？
 - 用什么**连接算法？**
 - **索引扫描 vs 全表扫描？**
-
-
 
 #### 优化步骤
 
@@ -94,8 +85,6 @@ AND emp.eid = kids.eid
 3. 计算中间结果的大小
 4. 评估计划中各个操作的成本
 5. 选择最佳计划
-
-
 
 ##### 1. 估算关系的大小
 
@@ -108,10 +97,6 @@ Selinger 统计信息（*Selinger Statistics*）
 - 索引中的**最小值 (Min)** 和**最大值 (Max)** 键
 
 注：现代数据库使用更复杂的统计信息——两节课后我们将探讨 Postgres 的实现以及一些前沿研究技术。
-
-
-
-
 
 ##### 2. 估算选择率
 
@@ -126,15 +111,11 @@ Selinger 统计信息（*Selinger Statistics*）
 - **C. $1 / \text{ICARD}(I)$** *(注：下一页揭晓的标准答案，即 1 除以索引中不同键值的总数)*
 - D. $(\text{max key} - \text{val}) / \text{ICARD}(I)$​
 
-
-
 **$\text{P1 AND P2}$**：$$F(\text{P1}) \times F(\text{P2})$$
 
 **$\text{P1 OR P2}$**：$$1 - P(\text{两个谓词均不满足}) = 1 - (1 - F(\text{P1})) \times (1 - F(\text{P2}))$$
 
 *注：以上计算均基于**均匀分布假设 (uniformity assumption)**（即各条件相互独立且分布均匀）。*
-
-
 
 ##### 3. 计算中间结果的大小
 
@@ -143,11 +124,9 @@ Selinger 统计信息（*Selinger Statistics*）
   - `emp` 表：$\text{NCARD}_e = 10000$，经过选择算子 $\sigma_{\text{sal} > 10\text{k}}$（选择率 $F_1 = 0.1$）
   - 两者进行连接 `dno = dno`（选择率 $F_2 = 0.01$），再与 `kids` 表（30000 条）做连接 `eno = eno`
 
-
-
 **随堂测验：**`dept` 与过滤后的 `emp` 连接后的中间结果大小（`?` 处）是多少？
 
-- **A) $100 \times (10000 \times 0.1) \times 0.01 = 1000$** 
+- **A) $100 \times (10000 \times 0.1) \times 0.01 = 1000$**
 - B) $10000 \times 0.1 = 1000$
 - C) $10000 \times 0.1 \times 0.01 = 10$
 - D) $10000 \times 0.1 \times 100 = 100000$ 答案解析
@@ -192,10 +171,6 @@ $$\text{Cost} = 1 + 1 + W$$
 第 17 页：基表操作的成本 — 完整总结
 
 *(高亮当前步骤：4. 评估计划中各个操作的成本)*
-
-
-
-
 
 ![查询优化器四大核心模块架构图](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66bfffe1bc0fe.png)
 

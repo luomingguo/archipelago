@@ -1,11 +1,10 @@
 ---
-title: 'What Goes Around Comes Around：数据模型半个世纪的技术轮回'
+title: What Goes Around Comes Around：数据模型半个世纪的技术轮回
 type: paper
-tags: [relational-model, data-independence, data-models, query-languages, ims-codasyl]
+tags: [关系模型, 数据独立性, 数据模型, 查询语言, IMS与CODASYL]
 status: complete
 source: 'https://people.cs.umass.edu/~yanlei/courses/CS691LL-f06/papers/SH05.pdf'
 ---
-
 # What Goes Around Comes Around：数据模型半个世纪的技术轮回
 
 > **论文作者**：Michael Stonebraker, Joseph M. Hellerstein  

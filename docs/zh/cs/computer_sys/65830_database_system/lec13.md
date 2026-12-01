@@ -1,12 +1,11 @@
 ---
-title: '多版本并发控制 与 故障恢复 I'
+title: 多版本并发控制 与 故障恢复 I
 type: lecture
 lecture: 13
-tags: [mvcc, crash-recovery, write-ahead-logging, steal-no-force, lsn]
+tags: [MVCC, 故障恢复, 预写日志, Steal-No-Force, LSN]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 13 多版本并发控制 与 故障恢复 I
 
 ## TL;DR

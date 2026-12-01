@@ -1,11 +1,10 @@
 ---
-title: 'A Practical Introduction to Databases：实体联系建模、关系代数与模式范式理论'
+title: A Practical Introduction to Databases：实体联系建模、关系代数与模式范式理论
 type: paper
-tags: [data-modeling, er-diagram, relational-algebra, functional-dependencies, database-normalization]
+tags: [数据建模, ER模型, 关系代数, 函数依赖, 数据库范式]
 status: complete
 source: 'https://runestone.academy/ns/books/published/practical_db/index.html'
 ---
-
 # A Practical Introduction to Databases：实体联系建模、关系代数与模式范式理论
 
 > **教材作者**：Christopher Painter-Wakefield（科罗拉多矿业学院）  

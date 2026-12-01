@@ -16,8 +16,8 @@ export const NOTE_TYPES = new Set([
   'course', 'lecture', 'paper', 'concept', 'assignment', 'project',
 ])
 
-/** tags 是跨文档复用的稳定概念键，不接受空格、大小写或下划线。 */
-export const TAG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+/** tags 是跨文档复用的稳定概念键，允许中文、字母（含大小写缩写）、数字、连字符和 +，不接受空格或下划线。 */
+export const TAG_RE = /^(?:[A-Za-z0-9\p{Script=Han}][A-Za-z0-9\p{Script=Han}+]*)(?:-[A-Za-z0-9\p{Script=Han}][A-Za-z0-9\p{Script=Han}+]*)*$/u
 
 /** 无信息量的章节标题。命中即报 warning —— 它们在 embedText 的上下文头里不可分。 */
 export const VAGUE_HEADINGS = new Set([

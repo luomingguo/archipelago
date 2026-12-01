@@ -1,11 +1,10 @@
 ---
-title: 'A Practical Introduction to Databases：SQL 基础与关系模型数学基石'
+title: A Practical Introduction to Databases：SQL 基础与关系模型数学基石
 type: paper
-tags: [relational-model, sql-basics, set-theory, relational-integrity, three-valued-logic]
+tags: [关系模型, SQL, 集合论, 关系完整性, 三值逻辑]
 status: complete
 source: 'https://runestone.academy/ns/books/published/practical_db/index.html'
 ---
-
 # A Practical Introduction to Databases：SQL 基础与关系模型数学基石
 
 > **教材作者**：Christopher Painter-Wakefield（科罗拉多矿业学院）  

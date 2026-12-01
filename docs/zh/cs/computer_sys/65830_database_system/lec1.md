@@ -1,19 +1,19 @@
 ---
-title: '关系模型与 SQL I'
+title: 关系模型与 SQL I
 type: lecture
 lecture: 1
-tags: [relational-model, relational-algebra, sql]
+tags: [关系模型, 关系代数, SQL]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 1 关系模型与 SQL I
-
-
 
 ## TL;DR
 
-
+- 数据库系统（DBMS）提供数据独立性与声明式查询抽象，使应用无需关心底层存储布局与并发控制细节。
+- 层次模型（IMS）与网状模型（CODASYL）暴露物理指针与访问路径，导致模式变更与查询逻辑高度耦合。
+- 关系模型（Codd）以无序集合与主键/外键组织实体关系，配合关系代数等价恒等式（如选择/投影下推）支撑逻辑优化。
+- 视图（Views）在不修改旧应用代码的前提下将旧模式映射至新表结构，从而提供逻辑数据独立性。
 
 ## 一、什么是数据库系统？
 
@@ -29,15 +29,11 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 **2025年-未来：** GPU/TPU 集群 → 智能体工作负载（Agentic Workloads） → 面向 AI 的数据库（DB for AI）
 不管时代怎么变，数据库都是最底层的核心基础设施。
 
-
-
 ### 课程关注点
 
 > 这门课程的关注点是什么？
 
 本课程专注于数据管理系统中那些（可能）在我去世很久之后依然具有意义的主题；重点关注经典的关系型系统；阅读材料均选自经典文献。
-
-
 
 **6.5830 的核心概念**
 
@@ -48,10 +44,6 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 - 一致性/事务（“ACID”）
 - 大数据——扩展到海量数据规模与多机环境
 - 语义数据管理——管理和查询非结构化数据中的语义信息
-
-
-
-
 
 ## 二、数据建模实战
 
@@ -64,17 +56,13 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 
 **实体属性（Attributes）**：例如动物有 `Name`（名字）、`Species`（物种）、`Age`（年龄）、`FeedTime`（喂食时间）；笼舍有 `Location`（位置）、`Size`（大小）、`Type`（类型）；饲养员有 `Name`（姓名）、`Phone`（电话）。
 
-![动物园实体及其关系](/Users/mac/Library/Application Support/typora-user-images/image-20261126144800435.png)
-
-
+![动物园实体及其关系](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126144800435.png)
 
 ### 实体关系图
 
-![饲养员表以及“照看”多对多关联表](/Users/mac/Library/Application Support/typora-user-images/image-20261126145636968.png)
+![饲养员表以及“照看”多对多关联表](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126145636968.png)
 
 上面的通过一张照看关系表（keeps）实现了多对多的关联。
-
-
 
 > 除了用一组表格之外，还有其他方式来表示这些动物园数据吗？不同表示方式之间有哪些权衡？
 
@@ -82,19 +70,15 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 
 **层次模型与网状模型**
 
-
-
-![层次模型和网状模型](/Users/mac/Library/Application Support/typora-user-images/image-20261126150001842.png)
+![层次模型和网状模型](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126150001842.png)
 
 存在多种表格表示方式
 
-![将动物与笼舍字段合并到同一张宽表中](/Users/mac/Library/Application Support/typora-user-images/image-20261126150240877.png)
+![将动物与笼舍字段合并到同一张宽表中](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126150240877.png)
 
 >  这是一种好的表示方式吗？为什么是，或者为什么不是？
 
 **结论：** **未经过“规范化（Normalized）”——存在数据重复**（例如笼舍 1 的喂食时间和建筑信息重复出现了两次）。后续课程会详细讲解！
-
-
 
 **SQL——结构化查询语言**
 
@@ -108,10 +92,6 @@ INSERT INTO table VALUES (field1, ...)
 UPDATE table SET field1 = X, ...
 WHERE condition1, ...
 ```
-
-
-
-
 
 ### 声明时查询
 
@@ -186,7 +166,7 @@ WHERE c1.cageid = k1.cageid AND keeper.keeperid = k1.keeperid
   AND c1.cageid = a1.cageid AND c2.cageid = a2.cageid
 ```
 
-![关联示意图](/Users/mac/Library/Application Support/typora-user-images/image-20261126161427476.png)
+![关联示意图](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126161427476.png)
 
 把条件重新分组后，逻辑会非常清晰：
 
@@ -206,20 +186,16 @@ WHERE c1.cageid = k1.cageid AND keeper.keeperid = k1.keeperid
 
 只有当某个 `keeper` **同时**满足路径 1 和路径 2 时，他的名字才会被 `SELECT` 出来。
 
-
-
 **声明式查询**——只说“要什么”，不说“怎么做”   。一条查询可以对应多种不同的执行过程   除了逐行循环遍历之外，我们还能怎么做？
 
-- **按字段排序**：按物种对 `animals` 表排序   
+- **按字段排序**：按物种对 `animals` 表排序  
   - 对“查询熊”这类操作很有利
   - 但插入操作会变慢
 - **建立索引**：将 `animals` 表存入哈希表或树结构（即**索引 / index**）
 
-
-
 **SQL 的执行流水线**：SQL → 过程化计划 → 优化后计划 → 编译后的程序
 
-![未优化的查询执行树](/Users/mac/Library/Application Support/typora-user-images/image-20261126162130146.png)
+![未优化的查询执行树](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126162130146.png)
 
 以“查询 2 号楼里的动物”为例，对比优化前后的执行思路：
 
@@ -240,13 +216,9 @@ WHERE c1.cageid = k1.cageid AND keeper.keeperid = k1.keeperid
 
 贯穿这段历史的核心评估标准只有三个：**如何避免数据冗余**、**物理数据独立性**、**逻辑数据独立性**。
 
-
-
 ### 层次模型及其局限
 
-![IMS 强制将所有数据组织成一棵层级树](/Users/mac/Library/Application Support/typora-user-images/image-20261126164657899.png)
-
-
+![IMS 强制将所有数据组织成一棵层级树](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126164657899.png)
 
 **难以表达多对多（M:N）关系**
 
@@ -254,8 +226,6 @@ WHERE c1.cageid = k1.cageid AND keeper.keeperid = k1.keeperid
 **方案 A**：`饲养员（Keepers）` → `笼舍（Cages）` → `动物（Animals）`
 **方案 B**：`笼舍（Cages）` → `动物（Animals）` 与 `饲养员（Keepers）`
 无论选哪种层级，只要业务里存在多对多关系（一个饲养员照看多个笼舍，一个笼舍也由多名饲养员照看），树状结构就会立刻捉襟见肘。
-
-
 
 **物理数据独立性有限**
 
@@ -281,8 +251,6 @@ Until done:
     print cageid
 ```
 
-
-
 找出照看 6 号笼舍的饲养员
 
 ```pseudocode
@@ -294,32 +262,22 @@ Until done:
     keep = GetNext(keepers)
 ```
 
-
-
 这意味着，查询的难易度完全取决于查询方向是否顺着树的层级：
 
 - 顺着树查（如“找某饲养员照看的所有动物”）：顺理成章，效率高。
 - 逆着树查（如“找照顾某只动物的所有饲养员”）：必须扫描整棵树，代码繁琐且性能极差。
 
-
-
 **逻辑数据独立性有限**
 应用程序的代码写死了树的遍历路径（例如“先找饲养员，再找笼舍”）。如果因为业务变化需要重构树的层级结构（**schema 会因多种原因而改变**），所有依赖旧路径的业务代码都会直接失效。
 假设为了削减成本，动物园管理层决定改为由一名饲养员负责一个笼舍——以及该笼舍里的所有动物。程序必须修改，因为调用 `GN` / `GNP` 后在数据库中所处的位置可能不再和以前一样了！
 
-
-
 为了缓解冗余和单一入口的问题，IMS 后来引入了**逻辑指针**和**多逻辑树**等补丁机制（允许从不同视角构建虚拟树，用指针指向同一份物理数据）。但这些补丁让系统变得极其复杂，程序员不仅要维护物理树，还要操心各种逻辑指针的跳转——为了弥补数据模型的先天不足，付出了极高的开发与维护代价。
-
-
 
 ### 网状模型及其局限
 
 数据系统语言会议/委员会（负责制定 COBOL），CODASYL 数据模型由大型企业联盟在 1970 年代开发，旨在解决 IMS / PL/1 的局限性，这是一种基于图或网状的数据模型
 
-![网状模型示例](/Users/mac/Library/Application Support/typora-user-images/image-20261126170556422.png)
-
-
+![网状模型示例](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126170556422.png)
 
 **模式定义：**
 
@@ -358,15 +316,11 @@ Until done:
 
 ## 四、关系模型
 
-
-
 所有数据都表示为记录（元组）构成的二维表，表是无序集合（没有重复项），数据库由一张或多张表组成。每个关系都有一个模式，用于描述各列/字段的类型，每个字段都是基本数据类型 —— 不能是集合或关系，不指定数据的物理表示/布局（没有索引类型、嵌套结构等）
-
-
 
 动物园表
 
-![关系表](/Users/mac/Library/Application Support/typora-user-images/image-20261126175858077.png)
+![关系表](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126175858077.png)
 
 - **Animals 表**（`id` 为主键，`cageno`、`keptby` 为外键）：
   - `(1, Mike, 3, Moose, 1, 1, 10:00 am)`
@@ -378,8 +332,6 @@ Until done:
   - `(1, Jane)`、`(2, Joe)`
 - **Animals 的模式定义：**`(id: int, name: string, age: int, species: string, cageno: int references cages.no, keptby: int references keepers.id, feedtime: time)`
 
-
-
 ### 关系代数
 
 - **投影** $\pi(T, c_1, \dots, c_n)$：选出列的子集 $c_1 \dots c_n$
@@ -389,11 +341,9 @@ Until done:
 - 外加集合运算（并集、差集等）
 - “代数” —— 对自身运算具有封闭性：每一个关系表达式的计算结果仍然是一个关系
 
-
-
 ### 将连接视为笛卡尔积（Cross Product）
 
-![关系表达式](/Users/mac/Library/Application Support/typora-user-images/image-20261126175957592.png)
+![关系表达式](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126175957592.png)
 
 分3步展示，目标：找出 32 号楼里的动物
 
@@ -401,11 +351,7 @@ Until done:
 2. 筛选连接条件（`animals.cageno = cages.no`）
 3. 筛选过滤条件（`bldg = 32`）
 
-
-
 你认为DBMS实际上是这样执行连接的吗？
-
-
 
 ### 关系代数恒等式
 
@@ -419,13 +365,7 @@ Until done:
 - **投影下推（Projection push down）：**
   - $\pi(\sigma(A)) = \sigma(\pi(A))$（前提是 $\pi$ 没有移除 $\sigma$ 中用到的字段；同样适用于连接操作）
 
-
-
-![选择下推示例](/Users/mac/Library/Application Support/typora-user-images/image-20261126180338368.png)
-
-
-
-
+![选择下推示例](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126180338368.png)
 
 ### 物理独立性
 
@@ -444,10 +384,6 @@ WHERE a.cageno = c.no AND c.bldg = 32
   - SQL 中不包含任何底层实现细节的指定
 - CODASYL 和 IMS 都在其查询 API 中暴露了依赖物理存储表示的操作
 
-
-
-
-
 ### 逻辑独立性
 
 如果我想在不修改应用程序代码的前提下修改数据库模式该怎么办？
@@ -455,8 +391,6 @@ WHERE a.cageno = c.no AND c.bldg = 32
 如果只是新增列或新增表，完全没有问题
 
 **视图（Views）** 允许我们将旧模式映射到新模式，从而让旧程序继续正常运行，甚至在修改已有字段结构时也能做到
-
-
 
 ### 视图的概念
 
@@ -488,13 +422,6 @@ CREATE VIEW animals AS (
 )
 ```
 
-
-
-
-
-
-
 IMS vs. CODASYL vs. 关系模型
 
 ![截屏 2024-07-16 11.04.29](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695e3445f009.png)
-
