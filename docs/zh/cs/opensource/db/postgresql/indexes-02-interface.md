@@ -1,20 +1,20 @@
 ---
-title: PostgreSQL 索引 — 2（访问方法接口）
+title: PostgreSQL 索引 — 2（访问路径接口）
 type: lecture
 tags: []
 status: complete
 ---
-# PostgreSQL 索引 — 2（访问方法接口）
+# PostgreSQL 索引 — 2（访问路径接口）
 
 > 原文：https://habr.com/en/companies/postgrespro/articles/442546/ （作者 Egor Rogov，PostgresPro）
 
 ## 写在前面
 
-上一篇文章从使用者的角度介绍了索引能做什么。这一篇转向 PostgreSQL 内部，讲清楚"访问方法接口"（access method interface）——也就是新增一种索引类型时，PostgreSQL 到底要求实现方按照什么规范去接入系统。理解了这套接口，后面每一篇讲具体索引类型（Hash、B-tree、GiST……）时，才能顺着同一套框架去对比它们的差异。
+上一篇文章从使用者的角度介绍了索引能做什么。这一篇转向 PostgreSQL 内部，讲清楚"访问路径接口"（access method interface）——也就是新增一种索引类型时，PostgreSQL 到底要求实现方按照什么规范去接入系统。理解了这套接口，后面每一篇讲具体索引类型（Hash、B-tree、GiST……）时，才能顺着同一套框架去对比它们的差异。
 
-## 六种内置访问方法
+## 六种内置访问路径
 
-PostgreSQL 通过系统表 `pg_am` 记录所有已注册的索引访问方法。查询它可以看到：
+PostgreSQL 通过系统表 `pg_am` 记录所有已注册的索引访问路径。查询它可以看到：
 
 ```sql
 postgres=# select amname from pg_am;
@@ -29,19 +29,19 @@ postgres=# select amname from pg_am;
 (6 rows)
 ```
 
-值得一提的是，顺序扫描（Seq Scan）由于历史原因没有被登记为一种"访问方法"，尽管概念上它也是一种数据获取路径。
+值得一提的是，顺序扫描（Seq Scan）由于历史原因没有被登记为一种"访问路径"，尽管概念上它也是一种数据获取路径。
 
 ## 三层属性体系
 
 原文强调，索引相关的"能力声明"被拆成三个层次去查询，分别对应不同的粒度：
 
-1. **访问方法层面**——用 `pg_indexam_has_property(am_oid, property_name)` 查询，描述的是某种索引类型（比如 btree）整体上支持不支持某个特性；
+1. **访问路径层面**——用 `pg_indexam_has_property(am_oid, property_name)` 查询，描述的是某种索引类型（比如 btree）整体上支持不支持某个特性；
 2. **索引层面**——用 `pg_index_has_property(index_oid, property_name)` 查询，描述某个具体已建好的索引实例的特性；
 3. **列层面**——用 `pg_index_column_has_property(index_oid, column_no, property_name)` 查询，描述索引里某一具体列的特性（比如是否支持升序/降序、是否支持仅索引扫描等）。
 
-这种分层设计是面向未来的扩展性考虑——目前同一种访问方法下所有索引实例的属性基本一致，但理论上以后可能出现同一访问方法下不同索引表现不同属性的情况，这套三层接口提前把口子留好了。
+这种分层设计是面向未来的扩展性考虑——目前同一种访问路径下所有索引实例的属性基本一致，但理论上以后可能出现同一访问路径下不同索引表现不同属性的情况，这套三层接口提前把口子留好了。
 
-### 访问方法级的四个属性
+### 访问路径级的四个属性
 
 以 btree 为例：
 
@@ -122,7 +122,7 @@ from unnest(array[
 
 ## 操作符类与操作符族
 
-索引访问方法本身是"通用骨架"，真正让一个索引能处理 `integer`、`text`、`point` 等具体数据类型的，是**操作符类（operator class）**。原文把操作符类定义为"某种数据类型在某个索引方法下，能够被索引使用的一组最小操作符（以及可能需要的辅助函数）"的集合。换句话说，操作符类就是把"抽象的比较/匹配逻辑"和"具体类型的实现"绑定起来的桥梁。
+索引访问路径本身是"通用骨架"，真正让一个索引能处理 `integer`、`text`、`point` 等具体数据类型的，是**操作符类（operator class）**。原文把操作符类定义为"某种数据类型在某个索引方法下，能够被索引使用的一组最小操作符（以及可能需要的辅助函数）"的集合。换句话说，操作符类就是把"抽象的比较/匹配逻辑"和"具体类型的实现"绑定起来的桥梁。
 
 比操作符类更高一层的概念是**操作符族（operator family）**：把语义上彼此关联、可以互相比较/转换的多个操作符类归并到一起。一个经典例子是 `integer_ops` 族，把 smallint、integer、bigint 各自对应的操作符类（`int2_ops`、`int4_ops`、`int8_ops`）统一收纳：
 
@@ -154,7 +154,7 @@ and opf.opfmethod = (
       select oid from pg_am where amname = 'btree'
     );
 
-   opfname    |     opcname     |          opcintype          
+   opfname    |     opcname     |          opcintype
 --------------+-----------------+-----------------------------
  datetime_ops | date_ops        | date
  datetime_ops | timestamptz_ops | timestamp with time zone
@@ -170,13 +170,13 @@ and opf.opfmethod = (
 
 ```sql
 postgres=# show lc_collate;
- lc_collate 
+ lc_collate
 -------------
  en_US.UTF-8
 (1 row)
 
 postgres=# explain (costs off) select * from t where b like 'A%';
-         QUERY PLAN          
+         QUERY PLAN
 -----------------------------
  Seq Scan on t
    Filter: (b ~~ 'A%'::text)
@@ -189,7 +189,7 @@ postgres=# explain (costs off) select * from t where b like 'A%';
 postgres=# create index on t(b text_pattern_ops);
 
 postgres=# explain (costs off) select * from t where b like 'A%';
-                           QUERY PLAN                          
+                           QUERY PLAN
 ----------------------------------------------------------------
  Bitmap Heap Scan on t
    Filter: (b ~~ 'A%'::text)
@@ -210,7 +210,7 @@ from pg_opclass
 where opcmethod = (select oid from pg_am where amname = 'btree')
 order by opcintype::regtype::text;
 
-       opcname       |          opcintype          
+       opcname       |          opcintype
 ---------------------+-----------------------------
  abstime_ops         | abstime
  array_ops           | anyarray
@@ -232,7 +232,7 @@ and amop.amopfamily = opc.opcfamily
 and am.amname = 'btree'
 and amop.amoplefttype = opc.opcintype;
 
-        amopopr        
+        amopopr
 -----------------------
  <(anyarray,anyarray)
  <=(anyarray,anyarray)
@@ -248,14 +248,14 @@ and amop.amoplefttype = opc.opcintype;
 
 原文用一张系统表关系图说明了这套接口背后的存储结构，核心表包括：
 
-- `pg_am`：登记所有访问方法（btree、hash、gist 等）；
-- `pg_opclass`：登记操作符类，每个类关联一个访问方法和一个具体数据类型；
+- `pg_am`：登记所有访问路径（btree、hash、gist 等）；
+- `pg_opclass`：登记操作符类，每个类关联一个访问路径和一个具体数据类型；
 - `pg_opfamily`：登记操作符族，把语义相关的操作符类分组；
-- `pg_amop`：登记每个操作符族里具体有哪些操作符，以及它们在该访问方法下对应的"策略编号"；
+- `pg_amop`：登记每个操作符族里具体有哪些操作符，以及它们在该访问路径下对应的"策略编号"；
 - `pg_amproc`：登记每个操作符族需要用到的辅助支持函数（比如 B-tree 的比较函数、Hash 的哈希函数）。
 
 原文强调，这些系统表都是可以直接查询的，用户不需要死记文档，遇到不确定的地方随时可以用类似上面的 SQL 去系统表里验证。
 
 ## 本讲小结
 
-这一篇把索引这件事从"用户可见的行为"下沉到了"系统内部的元数据结构"：三层属性接口（访问方法级/索引级/列级）描述了一个索引能做什么，操作符类和操作符族则描述了一个索引方法如何对接具体的数据类型和比较逻辑，而 `pg_am`、`pg_opclass`、`pg_opfamily`、`pg_amop`、`pg_amproc` 这几张系统表则是这套体系的物理落地。掌握了这套框架，后续每篇讲一种具体索引类型时，都可以用同样的三层属性查询和系统表查询去验证和探索该类型的能力边界。
+这一篇把索引这件事从"用户可见的行为"下沉到了"系统内部的元数据结构"：三层属性接口（访问路径级/索引级/列级）描述了一个索引能做什么，操作符类和操作符族则描述了一个索引方法如何对接具体的数据类型和比较逻辑，而 `pg_am`、`pg_opclass`、`pg_opfamily`、`pg_amop`、`pg_amproc` 这几张系统表则是这套体系的物理落地。掌握了这套框架，后续每篇讲一种具体索引类型时，都可以用同样的三层属性查询和系统表查询去验证和探索该类型的能力边界。

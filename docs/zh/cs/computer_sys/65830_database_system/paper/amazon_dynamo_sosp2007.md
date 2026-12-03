@@ -1,11 +1,10 @@
 ---
-title: 'Dynamo：亚马逊高可用去中心化键值存储系统'
+title: Dynamo：亚马逊高可用去中心化键值存储系统
 type: paper
-tags: [dynamo, eventual-consistency, consistent-hashing, vector-clocks]
+tags: [Dynamo, 最终一致性, 一致性哈希, 矢量时钟]
 status: complete
 source: 'https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf'
 ---
-
 # Dynamo：亚马逊高可用去中心化键值存储系统
 
 > **论文作者**：Giuseppe DeCandia, Deniz Hastorun, Madan Jampani, Gunavardhan Kakulapati, Avinash Lakshman, Alex Pilchin, Swami Sivasubramanian, Peter Vosshall, Werner Vogels  

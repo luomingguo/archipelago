@@ -30,7 +30,7 @@ RUM 相对 GIN 最本质的差异在于：**在出现列表里，每个 TID 不�
 RUM 支持 `<->`（要求两个词紧邻出现）和 `<N>`（要求两个词间隔恰好 N 个位置）这类距离操作符，用于精确的短语匹配：
 
 ```sql
-select to_tsvector('Clap your hands, slap your thigh') @@ 
+select to_tsvector('Clap your hands, slap your thigh') @@
        to_tsquery('hand <-> slap');
 ```
 
@@ -41,7 +41,7 @@ select to_tsvector('Clap your hands, slap your thigh') @@
 RUM 引入了排序操作符 `<=>`，用于计算文档和查询之间的一种"距离"（数值越小表示越相关）：
 
 ```sql
-select to_tsvector('Can a sheet slitter slit sheets?') <=> 
+select to_tsvector('Can a sheet slitter slit sheets?') <=>
        to_tsquery('slit');
 ```
 
@@ -95,7 +95,7 @@ where to_tsvector('Hello hackers...') @@ query;
 
 ```sql
 explain (costs off, analyze)
-select * from mail_messages 
+select * from mail_messages
 where tsv @@ to_tsquery('hello <-> hackers');
 ```
 
@@ -126,7 +126,7 @@ RUM: 457 MB | GIN: 179 MB | GiST: 125 MB | B-tree: 546 MB
 
 ## 属性核对
 
-**访问方法级**：`can_order`: 不支持；`can_unique`: 不支持；`can_multi_col`: 支持；`can_exclude`: **支持**（这一点和 GIN 不同，GIN 不支持排除约束）。
+**访问路径级**：`can_order`: 不支持；`can_unique`: 不支持；`can_multi_col`: 支持；`can_exclude`: **支持**（这一点和 GIN 不同，GIN 不支持排除约束）。
 
 **索引级**：`clusterable`: 不支持；`index_scan`: **支持**（这一点是 RUM 相对 GIN 的关键差异之一，GIN 只能做位图扫描）；`bitmap_scan`: 支持；`backward_scan`: 不支持。
 

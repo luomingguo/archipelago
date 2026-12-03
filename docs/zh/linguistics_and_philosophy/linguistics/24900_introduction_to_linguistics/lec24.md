@@ -12,7 +12,7 @@ source: 'https://ocw.mit.edu/courses/24-900-introduction-to-linguistics-spring-2
 
 开场白——沉睡百年的声音——万帕诺亚格语
 
-![image-20261030043735504](/Users/mac/Library/Application Support/typora-user-images/image-20261030043735504.png)
+![image-20261030043735504](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261030043735504.png)
 
 在我们每天使用的现代英语中，潜伏着无数未被察觉的原住民语言印记：从北美日常词汇中的臭鼬（*skunk*，源自 *sukôq*）、南瓜（*squash*，源自 *asquutasquash*）、莫卡辛软皮鞋（*moccasin*，源自 *mahkusunash*），到地理名称马萨诸塞（*Massachusetts*，源自大河之域 *muhs-uhtuq*）。然而，创造了这些词汇的马萨诸塞本土语言——**万帕诺亚格语（Wampanoag / Wôpanâôt8âôk）**，却在长达一个多世纪里未曾有过一位在世的母语者（native speaker）。
 

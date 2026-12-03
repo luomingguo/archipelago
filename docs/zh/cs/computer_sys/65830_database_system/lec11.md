@@ -1,12 +1,11 @@
 ---
-title: '事务处理与两阶段锁'
+title: 事务处理与两阶段锁
 type: lecture
 lecture: 11
-tags: [transactions, serializability, strict-2pl, lock-manager]
+tags: [事务处理, 可串行化, 严格2PL, 锁管理]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 11 事务处理与两阶段锁
 
 ## TL;DR

@@ -1,1057 +1,427 @@
 ---
-title: '关系模型与 SQL 基础'
+title: 关系模型与 SQL I
 type: lecture
 lecture: 1
-tags: [relational-model, relational-algebra, sql-basics, declarative-query]
+tags: [关系模型, 关系代数, SQL]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
-# Lec 1 关系模型与 SQL 基础
+# Lec 1 关系模型与 SQL I
 
 ## TL;DR
 
-- 数据库管理系统（DBMS）的核心价值在于确立物理与逻辑数据独立性，将应用开发者从底层存储组织与手工指针导航中彻底解放。
-- 层次模型（IMS）与网状模型（CODASYL）因强制暴露物理指针遍历、缺乏数据独立性并导致海量数据冗余而走向黄昏。
-- Edgar F. Codd 提出的关系模型基于数学集合论与一阶谓词逻辑，将数据抽象为二维关系表与元组无序集合。
-- 声明式 SQL 配合关系代数等价重写（谓词下推、投影修剪）与成本优化器（CBO），使得内核能够在毫秒级内搜索并生成最优物理执行计划。
----
+- 数据库系统（DBMS）提供数据独立性与声明式查询抽象，使应用无需关心底层存储布局与并发控制细节。
+- 层次模型（IMS）与网状模型（CODASYL）暴露物理指针与访问路径，导致模式变更与查询逻辑高度耦合。
+- 关系模型（Codd）以无序集合与主键/外键组织实体关系，配合关系代数等价恒等式（如选择/投影下推）支撑逻辑优化。
+- 视图（Views）在不修改旧应用代码的前提下将旧模式映射至新表结构，从而提供逻辑数据独立性。
 
-## 架构演进与核心洞察
+## 一、什么是数据库系统？
 
-::: insight 为什么关系模型最终一统天下？
-在关系模型诞生之前，计算机厂商普遍认为“由数学公式描述的无序表格不可能达到手写指针遍历的极致性能”。Codd 的天才构想在于：**将性能优化的沉重包袱从应用开发者身上卸下，交给底层的通用查询优化器**。程序员只需关注“我要什么（What）”，而底层的优化器能根据全局统计信息，动态挑选出远超普通程序员想象的最优执行路径！
-:::
+数据库（*Database*）是有组织、有结构的数据记录与实体关系的集合。
+而**数据库管理系统（*DBMS: Database Management System*）则是用于存储和查询数据库的软件系统。
 
-## 课前阅读与文献研读 (Reading Assignment)
+> 为什么我应该学习数据库？
 
-> 本讲奠定数据库管理系统的核心基石。课前推荐研读 Stonebraker 与 Hellerstein 梳理半个世纪数据模型兴衰演进的经典之作，理解物理数据独立性与声明式查询对计算机科学的深远影响。  
-> 📖 **文献研读入口**：[推荐文献研读：What Goes Around Comes Around（数据模型半个世纪的技术轮回）](./paper/what_goes_around_comes_around.md)
+**1960年代：** 大型机 → 企业级记录处理 → IDS（集成数据存储）
+**1970-80年代：** 关系模型、声明式查询、ACID、事务、基于代价的优化 → System R、Ingres 等
+**2000年代：** 早期商业集群 → “Web 规模” → NoSQL 系统
+**2015-2025年：** 公共云 → 弹性、实时处理与分析 → 云数据库（Cloud DBs）
+**2025年-未来：** GPU/TPU 集群 → 智能体工作负载（Agentic Workloads） → 面向 AI 的数据库（DB for AI）
+不管时代怎么变，数据库都是最底层的核心基础设施。
 
-## 核心机制与讲义正文
+### 课程关注点
 
-> [!TIP] **[待补截图]** 建议截取官方课件 Slides 第 1 讲中的“数据独立性（物理数据独立性 vs 逻辑数据独立性）分层架构示意图”。此处预留插图空间。
+> 这门课程的关注点是什么？
 
-## 课程开场与技术演进全景
+本课程专注于数据管理系统中那些（可能）在我去世很久之后依然具有意义的主题；重点关注经典的关系型系统；阅读材料均选自经典文献。
 
-在计算机科学领域，各种应用框架和前端技术层出不穷，但数据库内核所沉淀的核心技术——**数据建模、声明式查询、成本优化、ACID 事务与大规模分布式一致性**，历经半个世纪的风雨洗礼依然历久弥新。
+**6.5830 的核心概念**
 
-```text
-+---------------------------------------------------------------------------------+
-|                       数据管理系统半个世纪的演进技术图谱                        |
-|                                                                                 |
-|   1960s         1970s-80s          2000s            2015-2025         2025+     |
-|   [大型机]     [早起服务器]      [商用集群]         [公有云]        [AI/GPU集群] |
-|                                                                                 |
-|   IBM IMS     System R / Ingres   NoSQL 系统      云原生数据仓库     AI/向量引擎 |
-|   层次网状     关系模型/SQL/ACID   KV/文档存储     存算分离/Snowflake 语义算子/RAG|
-|                                                                                 |
-|   【底层恒定不变的技术基石】：                                                  |
-|   数据独立性 -> 关系代数推导 -> 代价模型优化 -> 并发与故障恢复 (WAL/ARIES)      |
-+---------------------------------------------------------------------------------+
-```
+- 数据建模和布局
+- 声明式查询
+  - 查询处理
+  - 用于访问和操作数据的算法
+- 一致性/事务（“ACID”）
+- 大数据——扩展到海量数据规模与多机环境
+- 语义数据管理——管理和查询非结构化数据中的语义信息
 
-## 什么是数据库系统？
+## 二、数据建模实战
 
-数据库（*Database*）是有组织、有结构的数据记录与实体关系的集合。而**数据库管理系统（*DBMS: Database Management System*）**则是负责管理、持久化、索引并提供高效声明式检索的底层软件系统。
+**实体（Entities）**：动物（Animals）、笼舍/围栏（Cages）、饲养员（Keepers）。
 
-在实际工业级系统中，如果只依赖普通文件系统（如将数据写成 CSV 或 JSON 文件存在磁盘上）：
+**关系（Relationships）**：
 
-1. **多用户并发冲突**：多个写进程同时追加文件，极易破坏文件元数据导致数据损坏；
-2. **读写性能低下**：为了找到特定用户的一笔订单，必须对百 GB 的文件进行全量线性扫描；
-3. **系统崩溃时的一致性毁灭**：若写入到一半时服务器发生断电宕机，文件处于半写入状态，毫无原子性回滚机制。
+- 动物住在笼舍里（`kept in`，多对一：多只动物可住同一笼舍）。
+- 饲养员照顾动物（`cares for`，多对多：一个饲养员可照顾多只动物，一只动物也可由多名饲养员照顾）。
 
-DBMS 就是为了从根本上解决这些系统级难题而诞生的基石软件。
+**实体属性（Attributes）**：例如动物有 `Name`（名字）、`Species`（物种）、`Age`（年龄）、`FeedTime`（喂食时间）；笼舍有 `Location`（位置）、`Size`（大小）、`Type`（类型）；饲养员有 `Name`（姓名）、`Phone`（电话）。
 
-![数据库产品大览](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66954d3007cb8.png)
+![动物园实体及其关系](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126144800435.png)
 
-## 层次模型与网状模型
+### 实体关系图
+
+![饲养员表以及“照看”多对多关联表](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126145636968.png)
+
+上面的通过一张照看关系表（keeps）实现了多对多的关联。
+
+> 除了用一组表格之外，还有其他方式来表示这些动物园数据吗？不同表示方式之间有哪些权衡？
 
 在关系数据库统治世界之前，业界先后经历了**层次模型（*Hierarchical Model*）**与**网状模型（*Network Model*）**。理解它们的致命痛点，是深刻领悟关系模型伟大之处的前提。
 
-### 层次模型
+**层次模型与网状模型**
 
-层次模型将数据组织为树状分层结构（Segment Tree）。以动物园管理系统（Zoo）为例：包含饲养员（Keepers）、笼子（Cages）和动物（Animals）。
+![层次模型和网状模型](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126150001842.png)
 
-```text
-+--------------------------------------------------------------+
-|               层次模型 (IMS) 的树状数据组织与数据冗余        |
-|                                                              |
-|                     [ 饲养员: Jane ]                         |
-|                       /          \                           |
-|           [ 动物: Mike, 驼鹿 ]     [ 动物: Tianyu, 长颈鹿 ]  |
-|                 |                          |                 |
-|           [ 笼子: 1 号笼 ]           [ 笼子: 2 号笼 ]        |
-|                                                              |
-|   【致命缺陷】：                                             |
-|   若一只动物由多个饲养员照料，或多个动物共享同一个笼子：     |
-|   -> 笼子数据必须在树的多个分支下重复存储（数据冗余）！      |
-|   -> 一旦笼子清洁时间变动，必须遍历整棵树修改，极易导致不一致|
-+--------------------------------------------------------------+
+存在多种表格表示方式
+
+![将动物与笼舍字段合并到同一张宽表中](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126150240877.png)
+
+>  这是一种好的表示方式吗？为什么是，或者为什么不是？
+
+**结论：** **未经过“规范化（Normalized）”——存在数据重复**（例如笼舍 1 的喂食时间和建筑信息重复出现了两次）。后续课程会详细讲解！
+
+**SQL——结构化查询语言**
+
+```sql
+SELECT field1, ..., fieldM
+FROM table1, ...
+WHERE condition1, ...
+
+INSERT INTO table VALUES (field1, ...)
+
+UPDATE table SET field1 = X, ...
+WHERE condition1, ...
 ```
 
-#### IMS 的低级物理编程接口（DL/1）
+### 声明时查询
 
-程序员必须编写复杂的低阶过程代码，沿着物理指针在树中“攀爬”：
+**声明式查询 vs 命令式查询**
 
-```text
-// 查询饲养员 Jane 所负责的所有笼子
+查询长颈鹿的名字
+
+```sql
+/*声明式*/
+SELECT r.name FROM animals
+WHERE r.species = 'giraffe'
+
+/*命令式*/
+for each row r in animals
+    if r.species = 'giraffe'
+        output r.name
+```
+
+32 号楼里的笼舍/动物
+
+```sql
+/*声明式*/
+SELECT a.name FROM animals AS a, cages AS c
+WHERE a.cageno = c.no AND c.bldg = 32
+
+/*命令式*/
+for each row a in animals
+    for each row c in cages  /*嵌套循环*/
+        if a.cageno = c.no and c.bldg = 32
+            output a
+```
+
+熊的平均年龄
+
+```sql
+/*声明式*/
+SELECT AVG(age) FROM animals
+WHERE species = 'bear'
+
+/*命令式*/
+```
+
+复杂查询：找出所有同物种、不同性别且年龄大于 1 岁的动物配对
+
+```sql
+SELECT a1.name, a2.name
+FROM animals as a1, animals as a2
+WHERE a1.gender = 'M' and a2.gender = 'F'
+  AND a1.species = a2.species
+  AND a1.age > 1 and a2.age > 1
+```
+
+找出养有蝾螈（salamanders）且喂食时间晚于所有笼舍平均喂食时间的笼舍（“嵌套查询 / nested queries”）
+
+```sql
+SELECT cages.cageid FROM cages, animals
+WHERE animals.species = 'salamander'
+  AND animals.cageid = cages.cageid
+  AND cages.feedtime >
+      (SELECT AVG(feedtime) FROM cages)
+```
+
+找出同时照看学生（student）和蝾螈（salamander）的饲养员：
+
+```sql
+SELECT keeper.name
+FROM keeper, cages as c1, cages as c2,
+     keeps as k1, keeps as k2, animals as a1, animals as a2
+WHERE c1.cageid = k1.cageid AND keeper.keeperid = k1.keeperid
+  AND c2.cageid = k2.cageid AND keeper.keeperid = k2.keeperid
+  AND a1.species = 'student' AND a2.species = 'salamander'
+  AND c1.cageid = a1.cageid AND c2.cageid = a2.cageid
+```
+
+![关联示意图](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126161427476.png)
+
+把条件重新分组后，逻辑会非常清晰：
+
+**路径 1（证明他照看学生）：**
+
+- `a1.species = 'student'`：先锁定一只学生 `a1`。
+- `c1.cageid = a1.cageid`：找到这只学生住的笼舍 `c1`。
+- `c1.cageid = k1.cageid`：在照看记录 `k1` 里找到负责这个笼舍的记录。
+- `keeper.keeperid = k1.keeperid`：连到饲养员 `keeper`。
+
+**路径 2（证明他也照看蝾螈）：**
+
+- `a2.species = 'salamander'`：再锁定一只蝾螈 `a2`。
+- `c2.cageid = a2.cageid`：找到这只蝾螈住的笼舍 `c2`。
+- `c2.cageid = k2.cageid`：在照看记录 `k2` 里找到负责这个笼舍的记录。
+- `keeper.keeperid = k2.keeperid`：连到**同一个**饲养员 `keeper`。
+
+只有当某个 `keeper` **同时**满足路径 1 和路径 2 时，他的名字才会被 `SELECT` 出来。
+
+**声明式查询**——只说“要什么”，不说“怎么做”   。一条查询可以对应多种不同的执行过程   除了逐行循环遍历之外，我们还能怎么做？
+
+- **按字段排序**：按物种对 `animals` 表排序  
+  - 对“查询熊”这类操作很有利
+  - 但插入操作会变慢
+- **建立索引**：将 `animals` 表存入哈希表或树结构（即**索引 / index**）
+
+**SQL 的执行流水线**：SQL → 过程化计划 → 优化后计划 → 编译后的程序
+
+![未优化的查询执行树](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126162130146.png)
+
+以“查询 2 号楼里的动物”为例，对比优化前后的执行思路：
+
+- **初始计划（先连后筛）**：先把 `Animals` 和 `Cages` 按 `cageno == cageid` 做全量 Join（连接时可考虑二分查找等具体算法），最后再对庞大的连接结果执行 `Select (Bldg == 2)`。
+- **优化后计划（谓词下推 / Predicate push down）**：将 `Select (Bldg == 2)` 的过滤条件提前下推到 `Cages` 这一侧——先过滤掉不在 2 号楼的笼舍，只拿剩下极少量的笼舍去和 `Animals` 做 Join，大幅削减计算量。
+
+正因为有查询优化器在背后处理物理结构和执行顺序，SQL 程序员只需要从“表操作”的逻辑层面思考业务需求，完全不必关心底层实现细节。
+
+## 三、关系模型的历史教训
+
+> *“忘记历史的人注定重蹈覆辙。”* —— George Santayana
+
+这一名言引出了数据库数据模型长达半个世纪的演进史：
+
+1. **1960s 层次模型 (Hierarchical Model, 代表作 IBM IMS)**：数据像一棵树（父子层级关系）；
+2. **1970s 网状模型 (Network Model, 代表作 CODASYL DBTG)**：数据像一张网（复杂的有向图与指针环）；
+3. **1970s 至今 关系模型 (Relational Model, 现代 SQL)**：数据是一张张纯平的二维表，实体间完全通过数据值动态关联。
+
+贯穿这段历史的核心评估标准只有三个：**如何避免数据冗余**、**物理数据独立性**、**逻辑数据独立性**。
+
+### 层次模型及其局限
+
+![IMS 强制将所有数据组织成一棵层级树](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126164657899.png)
+
+**难以表达多对多（M:N）关系**
+
+每个节点是一条记录，记录之间只有严格的“父—子”包含关系（一对多）。把动物园数据（饲养员、笼舍、动物）放进 IMS 时，必须选定一个根节点向下展开，例如：
+**方案 A**：`饲养员（Keepers）` → `笼舍（Cages）` → `动物（Animals）`
+**方案 B**：`笼舍（Cages）` → `动物（Animals）` 与 `饲养员（Keepers）`
+无论选哪种层级，只要业务里存在多对多关系（一个饲养员照看多个笼舍，一个笼舍也由多名饲养员照看），树状结构就会立刻捉襟见肘。
+
+**物理数据独立性有限**
+
+ IMS 配套的查询语言叫 **DL/1**。它不是声明式的，而是**面向记录的命令式语言**——程序员必须亲自写代码，沿着树形路径一步步“走”到目标数据：
+
+- `GetUnique(seg type, pred)`
+  - 获取满足条件 `pred` 的第一条记录
+  - 仅受哈希或有序段支持
+- `GetNext(seg type, pred)`
+  - 按层次顺序获取第一条或下一条键
+  - 从上一次 `GetNext` / `GetUnique` 调用的位置开始
+- `GetNextParent(seg type, pred)`
+  - 与 `GetNext` 相同，但不会向上跨层移动到下一个父节点
+- `Delete`、`Insert`
+
+示例： 找出 Jane 照看的笼舍
+
+```pseudocode
+/* 先隐式定位到 Keepers 中的 Jane 记录，再在其下遍历所有数据 */
 GetUnique(Keepers, name = "Jane")
 Until done:
     cageid = GetNextParent(cages).no
     print cageid
 ```
 
-层次模型的致命缺陷
-1. **非层次关系的无法表达与数据冗余**：真实世界充斥着多对多（N:M）关系，强制用树表达必然造成海量冗余拷贝；
-2. **极其脆弱的物理数据独立性（Physical Data Independence）**：如果 DBA 将根节点的物理存储从有序数组改为哈希索引，原先依赖 `GetNext` 顺序扫描的所有上层应用程序当场崩溃；
-3. **缺乏逻辑数据独立性（Logical Data Independence）**：如果业务调整让饲养员直接管理笼子而非动物，树的上下层结构颠倒，原有的遍历代码必须全量报废重写！
+找出照看 6 号笼舍的饲养员
 
-### 网状模型（CODASYL，1970年代）
-
-为了解决层次模型无法表达多对多关系的缺陷，CODASYL 联盟提出了网状图模型。数据记录之间通过物理指针连成复杂的网状结构。
-
-```text
-+--------------------------------------------------------------+
-|                 CODASYL 网状模型的“导航式编程”               |
-|                                                              |
-|      [饲养员: Joe] ----caredforby----> [动物: Mike]          |
-|            |                                |                |
-|         livesin                          livesin             |
-|            v                                v                |
-|      [ 1 号笼子 ] <-------------------- [ 2 号笼子 ]         |
-|                                                              |
-|   【开发体验】：                                             |
-|   程序员如同在迷宫中穿行，必须在内存中维护当前位置指针（Cursor)|
-|   一步步跟踪指针跳跃，被称为“导航式编程（Navigational）”     |
-+--------------------------------------------------------------+
-```
-
-在网状模型中，写代码就像在物理图结构中走迷宫。程序与底层的物理指针、哈希表实现严重耦合，系统的维护成本高得令人绝望。
-
----
-
-## 3. Codd 关系模型的革命：数据独立性与数学抽象
-
-1970 年，IBM 圣何塞实验室的数学家 **Edgar F. Codd** 发表了改变计算机历史的开创性论文《*A Relational Model of Data for Large Shared Data Banks*》，图灵奖传奇就此启幕。
-
-```text
-+--------------------------------------------------------------+
-|                      关系模型的核心抽象                      |
-|                                                              |
-|   1. 统一表格抽象：所有数据均表示为二维表 (Relation / Table) |
-|   2. 无序元组集合：表是元组（Tuples / Rows）的无序数学集合   |
-|   3. 标量原子属性：每个字段（Field / Attribute）必须是原子标量|
-|   4. 物理细节隐藏：完全隐藏索引类型、物理排序与指针跳转细节！|
-+--------------------------------------------------------------+
-```
-
-```text
-Animals 关系表 (Relation):
-+----+--------+-----+---------+--------+
-| id | name   | age | species | cageno |
-+----+--------+-----+---------+--------+
-| 1  | Mike   | 3   | Moose   | 1      |
-| 2  | Tianyu | 12  | Giraffe | 1      |
-| 3  | Sally  | 1   | Student | 2      |
-+----+--------+-----+---------+--------+
-```
-
-::: definition 物理数据独立性 vs 逻辑数据独立性
-
-- **物理数据独立性（Physical Data Independence）**：逻辑数据模型与底层物理存储（B+ 树、哈希表、页大小、行存/列存）完全隔离。无论 DBA 在后台如何创建索引或重组文件，上层查询逻辑与应用程序代码均无需做任何改动。
-- **逻辑数据独立性（Logical Data Independence）**：应用程序与全局逻辑模式（Schema）解耦。通过视图（View）与模式重构，即便数据库增加了新字段或对表进行了范式拆分，上层业务程序依然能够透明运行。
-  :::
-
-::: insight 为什么关系模型最终一统天下？
-在关系模型诞生之前，计算机厂商普遍认为“由数学公式描述的无序表格不可能达到手写指针遍历的极致性能”。Codd 的天才构想在于：**将性能优化的沉重包袱从应用开发者身上卸下，交给底层的通用查询优化器**。程序员只需关注“我要什么（What）”，而底层的优化器能根据全局统计信息，动态挑选出远超普通程序员想象的最优执行路径！
-:::
-
-## 4. 关系代数：查询优化的数学理论基石
-
-关系代数（Relational Algebra）是一门由元组集合操作构成的过程化形式语言。它的核心特性是**封闭性（Closure Property）**：**每一个关系代数表达式的输入是关系，输出也必然是一个全新的关系！**
-
-### 4.1 六大核心基本算子
-
-```text
-+-----------------------------------------------------------------------------+
-|                            关系代数六大基本算子                             |
-|                                                                             |
-|   算子名称          数学记号                 代数语义                       |
-|  +---------------+------------------------+-------------------------------+ |
-|  | 选择 (Select) | $\sigma_{pred}(R)$     | 筛选出满足谓词 $pred$ 的元组子集|
-|  | 投影 (Project)| $\pi_{A_1,..,A_k}(R)$  | 提取指定列属性，剔除其余字段并去重|
-|  | 笛卡尔积       | $R \times S$           | 两表所有元组的两两组合全积     |
-|  | 集合并 (Union) | $R \cup S$             | 两张同构关系的并集            |
-|  | 集合差 (Diff)  | $R - S$                | 属于 $R$ 但不属于 $S$ 的元组   |
-|  | 重命名 (Rename)| $\rho_{S}(R)$          | 赋予关系或属性全新的别名       |
-|  +---------------+------------------------+-------------------------------+ |
-+-----------------------------------------------------------------------------+
-```
-
-### 4.2 导出算子：自然连接与条件连接
-
-在日常查询中最关键的**连接算子（Join: $\bowtie$）**，本质上是笛卡尔积与选择算子的复合推导：
-
-$$\ R \bowtie_{R.cageno = S.cageid} S = \sigma_{R.cageno = S.cageid}(R \times S) \$$
-
-```text
-Animals (A)                        Cages (C)
-+--------+--------+                +--------+----------+
-| name   | cageno |                | cageid | bldg     |
-+--------+--------+                +--------+----------+
-| Mike   | 1      |                | 1      | 32       |
-| Sally  | 2      |                | 2      | 34       |
-+--------+--------+                +--------+----------+
-
-笛卡尔积 (A x C):
-[Mike, 1, 1, 32] -> 符合条件!
-[Mike, 1, 2, 34] -> 不符合，丢弃
-[Sally, 2, 1, 32]-> 不符合，丢弃
-[Sally, 2, 2, 34]-> 符合条件!
-
-最终 Join 结果:
-+-------+--------+--------+------+
-| name  | cageno | cageid | bldg |
-+-------+--------+--------+------+
-| Mike  | 1      | 1      | 32   |
-| Sally | 2      | 2      | 34   |
-+-------+--------+--------+------+
-```
-
----
-
-## 5. 声明式查询语言：从过程化遍历到 SQL 表达式
-
-### 5.1 过程化命令 vs 声明式表达
-
-对比以下两种寻找“32 号建筑中所有动物名称”的编写方式：
-
-#### 过程化伪代码（Imperative / Procedural）：
-
-```python
-# 程序员必须显式指定双重嵌套循环与遍历顺序
-results = []
-for a in animals:
-    for c in cages:
-        if a.cageno == c.no and c.bldg == 32:
-            results.append(a.name)
-return results
-```
-
-**致命隐患**：如果 `animals` 有 1000 万行，而 `cages` 只有 10 行，上面的外层循环会极其低下！程序员一旦写错循环顺序，整个系统就会发生数十倍的性能劣化。
-
-#### 声明式 SQL（Declarative）：
-
-```sql
-SELECT a.name 
-FROM animals AS a, cages AS c
-WHERE a.cageno = c.no AND c.bldg == 32;
-```
-
-**声明式魅力**：开发者只声明需要什么数据，绝不指定任何循环、排序或索引使用方式！
-
----
-
-## 6. 查询编译流水线：从 SQL 到优化执行计划
-
-当数据库内核接收到一条 SQL 语句时，它究竟是如何将文本转化为高效的底层执行机器指令的？
-
-```text
-+--------------------------------------------------------------+
-|                    DBMS 内核查询执行全流水线                 |
-|                                                              |
-|   声明式 SQL 查询文本                                        |
-|        |                                                     |
-|        v                                                     |
-|   [词法/语法解析器 (Parser)]                                 |
-|        |                                                     |
-|        v                                                     |
-|   抽象语法树 (AST) & 逻辑算子树 (Logical Plan)               |
-|        |                                                     |
-|        v                                                     |
-|   [关系代数重写与等价变换 (Optimizer: 规则优化 RBO)]          |
-|   - 谓词下推 (Predicate Pushdown)                            |
-|   - 投影尽早修剪 (Projection Pruning)                        |
-|        |                                                     |
-|        v                                                     |
-|   [基于代价的连接定序 (Cost-based Optimizer: CBO)]           |
-|   - 评估索引扫描 vs 全表扫描                                 |
-|   - 选择物理连接算法 (Hash Join / Merge Join / Index Scan)   |
-|        |                                                     |
-|        v                                                     |
-|   物理执行计划 (Physical Plan / Compiled Operators)          |
-|        |                                                     |
-|        v                                                     |
-|   [火山模型执行引擎 (Volcano Iterator / Vectorized Engine)]  |
-+--------------------------------------------------------------+
-```
-
-### 6.1 经典优化实战：谓词下推（Predicate Pushdown）
-
-考虑前述查询的两种等价关系代数树：
-
-```text
-      [未经优化的初始计划]                       [谓词下推后的优化计划]
-             Project (name)                             Project (name)
-                  |                                          |
-             Filter (bldg=32)                           Join (cageno=no)
-                  |                                         /         \
-            Join (cageno=no)                         Animals      Filter (bldg=32)
-               /        \                                              |
-           Animals     Cages                                         Cages
-
-【未优化代价】：                              【优化后代价】：
-两表先做全量笛卡尔积，产生 1000万 x 1000 =    先在 Cages 表上执行 Filter (bldg=32)，
-100 亿条临时数据，再做过滤！内存爆仓崩溃！    数据量从 1000 瞬间压缩至 2 条！
-                                              随后仅需对这 2 条记录做极速索引点查！
-```
-
-通过简单的关系代数等价代换：
-
-$$\ \sigma_{c.bldg=32}(A \bowtie C) \equiv A \bowtie (\sigma_{c.bldg=32}(C)) \$$
-
-数据库优化器在毫秒内将运算规模压缩了数千倍，这就是声明式查询与优化器的强大威力！
-
-## SQL 必要练习 + 论文阅读
-
-1、 [完成 SQL 的练习]([1. SQL — A Practical Introduction to Databases (runestone.academy)](https://runestone.academy/ns/books/published/practical_db/PART1_SQL/index.html))
-
-2、 [完成关系模型（3.1 节）的练习]([3. RELATIONAL DATABASE THEORY — A Practical Introduction to Databases (runestone.academy)](https://runestone.academy/ns/books/published/practical_db/PART3_RELATIONAL_DATABASE_THEORY/index.html))
-
-3、 阅读参考书上的 Michael Stonebraker 和 Joseph Hellerstein 的文章《What Goes Around Comes Around》中的第 1 至 4 节
-
-4、（可选）关系模型的开山鼻祖论文； E.F. Codd. A relational model of data for large shared data banks. Communications of the ACM, 1970.[[PDF](http://portal.acm.org/ft_gateway.cfm?id=362685&type=pdf&coll=GUIDE&dl=GUIDE&CFID=1781172&CFTOKEN=98614393)].
-
-回答以下问题：
-
-- 哪些类型的程序在 SQL 中编写起来容易？哪些类型的程序较难？
-- 您觉得声明式编程比命令式编程更容易还是更难？
-- 什么是数据独立性的概念？为什么它很重要？
-- 关系模型背后的关键思想是什么？它们为何优于之前的模型？关系模型在哪些方面具有限制性？
-- “分层”模型（如 IMS 系统）与 Codd 提出的关系模型之间最重要的区别是什么？
-
----
-
-## 详细机制推导与原版课堂图解
-
-> MIT 6.5830 / 6.5831 · Database Systems · 第 1 讲  
-> 核心教材：*Readings in Database Systems* (5th Edition, Red Book)  
-> 配套实验：GoDB (Go-based Database Engine)
-
-## 基本概念
-
-### 什么是数据库？
-
-- 结构化数据的集合
-  - 一般被组织成“记录”,  一般在磁盘上，数据量非常大
-  - 以及记录之间的关系
-
-- 这门课里面提到的数据库是指： DBMS。
-  - 用来存储和查询数据库的软件系统。
-
-### 数据库分类
-
-![截屏 2024-02-06 04.38.50](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66954d3007cb8.png)
-
-**数据模型（data model） & 布局（layout）**
-
-- 在数据库中构造和表示数据的系统方法
-- 对数据一致性、共享数据、以及高效访问持久化数据非常重要
-- 数据模型举例
-  - 关系型 （大部分 DBMS 采用）
-  - 非关系型
-    - K/V
-    - 文档/XML/对象
-    - Wide-Column/Column-Family
-
-  - Array/Matrix/Vectors (机器学习)
-  - 过时
-    - 分层
-    - 网络
-    - 多值
-
-**Schema**
-
-是指给定一个数据模型，对该数据集合（实体）的一种描述
-
-**声明式查询**
-
-- 数据库查询过程（query processing）
-- 访问和操纵数据的算法
-
-**一致性/事务（"ACID"）**
-
-**关系模型术语与日常生活术语对比**
-
-![截屏 2024-02-21 11.52.43](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/65d573948db93.png)
-
-## 案例：动物园网站
-
-### 特性
-
-- 管理员接口
-  - 编辑
-  - 添加动物
-- 公共设施
-  - 图片 & 地图
-- 动物饲养员
-  - 喂养时间
-- 1K 个动物，5K 个 URL， 10 个管理员，200 个动物饲养员
-
-### 动物园数据模型
-
-#### 实体关系图
-
-![截屏 2024-02-06 04.49.39](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/669573f45e804.png)
-
-- 动物实体： 1 名字、1 年龄、1 品种
-- 饲养员实体： 1 名字
-- 笼子实体： 1 清理时间、1 建筑标号
-- 一个笼子实体**包含**多个动物实体
-- 一个动物饲养员看管多个笼子，一个笼子被多个饲养员看管
-
-> 有其他比表集合更好的方式表示动物园数据吗？
->
->  不同的表示方法之间的权衡点在哪里？
-
-#### 分层表示法
-
-cage 1
-	Tim
-		giraffe
-		13 yrs
-	Sally
-		student
-		1 yr
-
-cage 2
-	Sam
-		salamander
-		3 yrs
-
-#### 图表示法
-
-```mermaid
-graph TD
-    A[animals] --> B[Tim]
-    A[animals] --> C[Sally]
-    A[animals] --> D[Sam]
-    B[Tim] --> E[cage1]
-    C[Sally] --> E[cage1]
-    D[Sam] --> F[cage2]
-    
-
-```
-
-####  扁平表示法
-
-| name  | age  | species    | cageno | feedtime | bldg |
-| ----- | ---- | ---------- | ------ | -------- | ---- |
-| Tim   | 13   | giraffe    | 1      | 1:30     | 1    |
-| Sam   | 3    | salamander | 2      | 2:30     | 2    |
-| Sally | 1    | student    | 1      | 1:30     | 1    |
-
-> 这是一个好的表示方法吗？ 为什么？
-
-扁平化表示方法没有”规范化“（normalized)——数据重复了
-
-### SQL
-
-SQL，Structured Query Language，结构化查询语言
-
-**查询长颈鹿的名称**
-
-- 命令式
-
-  ```python
-  for each row r in animals:
-    if r.species = 'giraffe':
-      print(r.name)
-  ```
-
-- 声明式
-
-  ```sql
-  SELECT r.name FROM animals WHERE r.species = 'giraffe';
-  ```
-
-**查询 32 号建筑的笼子**
-
-- 命令式
-
-  ```python
-  for each row a in animals:
-    for each row c in cages:
-      if a.cageno == c.no and c.bldg = 32:
-      	print(a)
-  ```
-
-- 声明式
-
-  ```sql
-  SELECT a.name FROM animals AS a, cages AS c WHERE a.cageno = c.no AND c.bldg = 32
-  ```
-
-可以看出命令式用了嵌套循环，而声明式是用连接的方式。
-
-**复杂的查询**
-
-![截屏 2024-07-16 03.35.51](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66957a1e2b6de.png)
-
-从上述例子中，我们得出结论，声明式查询**关注做什么，而不是怎么做**
-
-- 对于给定的 SQL，有很多可能的程序计划
-- 除了遍历所有记录，我们还能做些什么？
-  - 按照动物类型进行排序
-    - 这种排序方法对于特定类型（例如 "bears"）的查询非常有效，可以快速定位目标数据
-    - 即插入操作会变慢，因为每次插入新记录时都需要保持排序顺序
-  - 将动物表存储到哈希表中，或者树结构(“索引”）
-
-#### SQL 执行过程
-
-```mermaid
-graph TD;
-    SQL["SQL"] --> ProceduralPlan["Procedural Plan程序计划"];
-    ProceduralPlan --> OptimizedPlan["Optimized Plan优化计划"];
-    OptimizedPlan --> CompiledProgram["Compiled Program编译程序"];
-```
-
-逻辑独立
-
-- 如果我们想要更改 schem 而不更改代码呢？
-- 如果我们只是添加一列或者一个表
-- 视图允许我们将一个旧的 schema 映射到新的
-
-视图
-
-- 视图是一个将一个表表示其他表的逻辑定义
-- 例子: 一个计算每个笼子的动物视图
-
-```sql
-CREATE VIEW cage_count as (SELECT cageno, count(*) FROM animal JOIN cages ON cageno=no GROUP by cageno)
-```
-
-- 例子： 如果我想添加多个喂养时间。
-  - Rename existing animals table to animals2
-  - Create feedtimes table
-  - Copy feedtime data from animals
-  - Remove feedtime column from animals
-  - Create a view called animals that is a query over animals and feedtimes
-
-```sql
-CREATE VIEW animals as(
-SELECT name, age, species,cageno,
-	(SELECT feedtime FROM feedtimes WHERE animalid = id LIMIT 1) FROM animals
-)
-```
-
-## 数据模型发展历史
-
-### 不同的数据模型
-
-- 分层数据模型（IMS/DL1)， 20 世纪 60 年代
-- 网络数据模型（CODASYL)， 20 世纪 70 年代
-- 关系数据模型， 20 世纪 70 年代
-
-### 主要观点
-
-- 数据冗余（如何避免）
-- 物理和逻辑数据独立
-- 关系代数和公理
-
-**案例： 动物园网站**
-
-![截屏 2024-07-16 04.04.25](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/669580cf1abef.png)
-
-schema： 属性名称和属性类型
-
-行，也称记录，或者元祖
-
-----
-
-对动物数据模型进行小更改
-
-- 每个动物都在一个笼子里，多个动物可能共享一个笼子
-- 每个动物被 1 个饲养员照顾，饲养员需要照看多个动物
-
-### IMS（分层模型）
-
-- 数据被组织称段 segment
-
-  - 段是记录的集合，每个段都有相同的段类型。段类型定义了记录的结构
-
-  - IMS 中的数据按段类型排列成树状结构，例如
-
-    ```text
-    Keepers
-    	Animals
-    		Cages
-    
-    or
-    
-    Keepers
-    	Cages
-    		Animals
-    ```
-
-- 段有不同的物理表示方式，决定了它们在存储和访问上的组织方式，比如
-
-  - 无序
-  - 可通过索引进行组织
-    - 按某个关键字排序
-    - 通过哈希函数组织
-
-**分层表示的例子**
-
-假如有两个饲养员，3 个动物，2 个笼子
-
-![截屏 2024-07-16 09.38.31](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695cf1c64dea.png)
-
-这个例子中的物理表示方法为
-
-```text
-Keeper1段
-A1段   A2段  A3段   // A表animal
-C1段   C2段  C3段   // C表cage
-```
-
-#### 段的结构
-
-- 每个段都有一个特殊的物理表示方式
-  - 由数据库管理员选择
-- 段的结构选择影响到他们所支持的操作。
-
-#### IMS、DL/1 的操作
-
-- GetUnique(segtype, pred)
-
-  - 从指定段类型中获取满足特定条件（pred）的第一个记录
-  - 只有被组织成 hash/有序段才能被支持
-
-- GetNext(segtype, pred)
-
-  - 获取层次结构中符合条件的第一个或下一个记录
-
-  - 第一次调用 `GetNext("Animals", "type = 'salamander'")`：在 `Animals` 段中查找第一个类型为 "salamander" 的记录。
-
-    后续调用 `GetNext("Animals", "type = 'salamander'")`：获取下一个类型为 "salamander" 的记录。
-
-- GetNextParent(segtype, pred)
-
-  - 类似 `GetNext`，但不会向上移动到层次结构中的下一个父段
-  - 限制在当前父段内搜索。
-
-- Delete， Insert
-
-**例子**
-
-![截屏 2024-07-16 09.54.38](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695d2e329fca.png)
-
-**1、 找到饲养员 Jane 看管的所有笼子**
-
-```text
-GetUnique(Keepers, name="Jane") // 将当前位置隐式地导航到 Jane 的记录。此时，系统在 Keepers 段内，指向 Jane 的记录
-
-Until done:
-  cageid = GetNextParent(cages).no  // 操作获取下一个笼子的记录
-  print cageid
-```
-
-`GetNextParent` 操作会在当前父记录（即 Jane）的范围内查找 `cages` 段的记录，并获取该记录的 ID
-
-**2、找到看管 6 号笼子的管理员**
-
-```text
+```pseudocode
 keep = GetUnique(keepers)
 Until done:
-  cage = GetNextParent(cages, id=6)
-  if (cage is not null):
-  	print keep
- 	keep = GetNext(keepers)
+    cage = GetNextParent(cages, id = 6)
+    if (cage is not null):
+        print keep
+    keep = GetNext(keepers)
 ```
 
-#### 缺点
+这意味着，查询的难易度完全取决于查询方向是否顺着树的层级：
 
-- 数据重复，因为每个层次的节点都必须包含相关的子节点信息。
-  - 在层次数据库中，完全避免数据冗余是很困难的，因为层次结构本身会导致某些数据项的重复出现。不同的层次结构设计可以在一定程度上减少冗余，但总会有某些部分的数据会重复存储。
-- 低级编程接口的痛点，需要编写详细的搜索算法来遍历层次结构中的数据
-- 物理数据独立性的限制
-  - 如果根段的存储方式从索引改变为哈希，那么那些使用 `GetNext` 操作的程序可能会失败，因为哈希段不支持 `GetNext` 操作
-  - 根段的类型改变，也会如此
-  - 如果根段是顺序存储的，那么无法在中间插入新的记录
-- 逻辑数据独立性的限制
-  - 如果 schema 改变了，程序也要跟着改
+- 顺着树查（如“找某饲养员照看的所有动物”）：顺理成章，效率高。
+- 逆着树查（如“找照顾某只动物的所有饲养员”）：必须扫描整棵树，代码繁琐且性能极差。
 
-#### 逻辑数据独立性
+**逻辑数据独立性有限**
+应用程序的代码写死了树的遍历路径（例如“先找饲养员，再找笼舍”）。如果因为业务变化需要重构树的层级结构（**schema 会因多种原因而改变**），所有依赖旧路径的业务代码都会直接失效。
+假设为了削减成本，动物园管理层决定改为由一名饲养员负责一个笼舍——以及该笼舍里的所有动物。程序必须修改，因为调用 `GN` / `GNP` 后在数据库中所处的位置可能不再和以前一样了！
 
-假设动物园管理层决定改变饲养员的工作方式：
+为了缓解冗余和单一入口的问题，IMS 后来引入了**逻辑指针**和**多逻辑树**等补丁机制（允许从不同视角构建虚拟树，用指针指向同一份物理数据）。但这些补丁让系统变得极其复杂，程序员不仅要维护物理树，还要操心各种逻辑指针的跳转——为了弥补数据模型的先天不足，付出了极高的开发与维护代价。
 
-- **旧制度**：一个饲养员负责多个笼子和笼子中的所有动物。
-- **新制度**：一个饲养员只负责一个笼子及该笼子中的所有动物
+### 网状模型及其局限
 
-这样一来，使用 `GN` 或 `GNP` 操作访问数据的程序必须更新，否则程序的行为可能不再符合预期
+数据系统语言会议/委员会（负责制定 COBOL），CODASYL 数据模型由大型企业联盟在 1970 年代开发，旨在解决 IMS / PL/1 的局限性，这是一种基于图或网状的数据模型
 
-```text
-// 旧结构
-Keepers
-  cages
-  	Animal
-// 新结构
-cages
-  keepers
-    Animal  
+![网状模型示例](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126170556422.png)
+
+**模式定义：**
+
+- `animals(name, species, age)`
+- `cages(no, size, bldg)`
+- `keepers(name, address)`
+- 关系边：`livesin`、`caredforby`
+
+**数据示例：**
+
+- `animals`：`mike, moose`、`tim, giraffe`、`sally, student`
+- `keepers`：`joe`、`jane`
+- `cages`：`1`、`2`
+
+记录既可以是哈希存储（支持等值查找），也可以按某个键排序存储（聚簇存储，支持范围查找）。
+
+示例：找出 Joe 照看的笼舍。
+编程方式就是先找到一个入口点，然后在多维空间中四处导航遍历：
+
+- 每一行代码都隐式地处于这个网状结构的某个位置上
+- 程序员必须时刻记住当前遍历到了哪里
+
+```pseudocode
+Find keepers (name = 'Joe')
+Until done:
+    Find next animal in caredforby
+    Find cage in livesin
 ```
 
-### CODASYL 数据模型
+极其复杂 —— “导航式编程”（Navigational Programming），程序缺乏物理数据独立性和逻辑数据独立性：
 
-用来解决 IMS/PL1 的局限性，基于图或网络数据模型
+- 不修改程序就无法修改模式
+- 也无法修改物理存储表示，因为不同的索引类型可能支持或不支持某些特定操作
 
-![截屏 2024-07-16 10.20.57](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695d91249142.png)
+其中部分问题原本可以通过在 CODASYL 之上增加一种高级语言来解决，关系模型则采取了彻底推倒重来的方法来解决这些问题。
 
-记录能够根据一些 key 被 hash 或者排序。
+## 四、关系模型
 
-**找到 Joe 看管的所有笼子**
+所有数据都表示为记录（元组）构成的二维表，表是无序集合（没有重复项），数据库由一张或多张表组成。每个关系都有一个模式，用于描述各列/字段的类型，每个字段都是基本数据类型 —— 不能是集合或关系，不指定数据的物理表示/布局（没有索引类型、嵌套结构等）
 
-![截屏 2024-07-16 10.24.31](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695d9e7981ef.png)
+动物园表
 
-```text
-Find keepers(name = 'Joe')
-	Until done:
-		Find next animal in caredforby
-			Find cage in livesin
-```
+![关系表](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126175858077.png)
 
-这种编程方法就像是在一个复杂的地图上找到一个起点，然后沿着路径进行导航
+- **Animals 表**（`id` 为主键，`cageno`、`keptby` 为外键）：
+  - `(1, Mike, 3, Moose, 1, 1, 10:00 am)`
+  - `(2, Tianyu, 12, Giraffe, 1, 2, 11:00 am)`
+  - `(3, Sally, 1, Student, 2, 1, 1:00 pm)`
+- **Cages 表**（`no` 为主键）：
+  - `(1, 1)`、`(2, 2)`
+- **Keepers 表**（`id` 为主键）：
+  - `(1, Jane)`、`(2, Joe)`
+- **Animals 的模式定义：**`(id: int, name: string, age: int, species: string, cageno: int references cages.no, keptby: int references keepers.id, feedtime: time)`
 
-- 每一行代码都隐含在这个结构中的某个位置
-- 需要记住你所在的位置
+### 关系代数
 
-#### 缺点
+- **投影** $\pi(T, c_1, \dots, c_n)$：选出列的子集 $c_1 \dots c_n$
+- **选择** $\sigma(T, \text{pred})$：选出满足条件 `pred` 的行的子集
+- **笛卡尔积** $T_1 \times T_2$：合并两张表
+- **连接** $T_1 \bowtie_{\text{pred}} T_2 = \sigma(T_1 \times T_2, \text{pred})$：根据条件合并两张表
+- 外加集合运算（并集、差集等）
+- “代数” —— 对自身运算具有封闭性：每一个关系表达式的计算结果仍然是一个关系
 
-- 非常复杂——导航式编程
-- 程序缺乏物理或逻辑数据独立性:
-  - 如果要修改数据库结构，就得改程序；
-  - 也不能随便改物理表示，因为不同的索引类型支持的操作可能不一样。
+### 将连接视为笛卡尔积（Cross Product）
 
-**关系模型**就是为了解决这个问题的。
+![关系表达式](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126175957592.png)
 
-### 关系型数据模型
+分3步展示，目标：找出 32 号楼里的动物
 
-#### 原则
+1. 生成全量笛卡尔积，共 6 行组合（实际数据库实现中绝不会真正物化生成笛卡尔积）
+2. 筛选连接条件（`animals.cageno = cages.no`）
+3. 筛选过滤条件（`bldg = 32`）
 
-- 简单的表示方式
+你认为DBMS实际上是这样执行连接的吗？
 
-- 面向集合的编程模型，不需要"导航"
+### 关系代数恒等式
 
-- 不需要物理数据模型的描述（!）
-  - 例如，不需要指定排序顺序、哈希等
+- **连接重排序（Join reordering）：**
+  - $A \bowtie B = B \bowtie A$
+  - $(A \bowtie B) \bowtie C = A \bowtie (B \bowtie C)$
+- **选择重排序（Selection reordering）：**
+  - $\sigma_1(\sigma_2(A)) = \sigma_2(\sigma_1(A))$
+- **选择下推（Selection push down）：**
+  - $\sigma(A \bowtie_{\text{pred}} B) = \sigma(A) \bowtie_{\text{pred}} \sigma(B)$（其中 $\sigma$ 可能只作用于某一张表）
+- **投影下推（Projection push down）：**
+  - $\pi(\sigma(A)) = \sigma(\pi(A))$（前提是 $\pi$ 没有移除 $\sigma$ 中用到的字段；同样适用于连接操作）
 
-#### 基本特征
+![选择下推示例](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261126180338368.png)
 
-- **数据表示方式**：所有数据都以记录（元组）的形式存在于表格中。
-- **表格属性**：表格是无序的集合，其中不包含重复的记录。
-- **数据库结构**：数据库由一个或多个这样的表格组成。
-- **模式描述**：每个表格（关系）都有一个模式，描述了表格中每个列或字段的类型。
-- **字段类型**：每个字段都是基本数据类型，而不是集合或其他关系。
-- **物理表示不指定**：关系模型不关注数据的物理存储方式，例如索引类型、嵌套结构等。
+### 物理独立性
 
-**例子说明**
+无需修改代码即可更改数据的底层表示方式
 
-![截屏 2024-07-16 10.33.50](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695dc1551b07.png)
+**示例：**
 
-## 关系代数
-
-5 个基本操作
-
-- 投影 Projection (π(T, c1, ... cn))
-  - 选择部分列组成的子集
-- 选择 Selection(𝞂(T, pred))
-  - 选择满足条件的行组成的子集
-- 笛卡尔积（叉积，Cross Product） (T1 x T2)
-  - 连接两个表
-- 联接（⨝(T1, T2, pred）) = 𝞂(T1 x T2, pred)
-  - 用一个判定条件联接两个表
-- 集合的操作（并、差等）
-- ”代数“——对其自身的操作具有封闭性。 大白话就是说， 无论对数据库中的哪个关系（表）进行什么样的操作，都会得到一个新的关系（表）
-
-![截屏 2024-02-21 16.23.14](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/65d5b2fd62c4e.png)
-
-**用笛卡尔积实现连接**
-
-![截屏 2024-07-16 10.45.49](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695dee3754fb.png)
-
-**例子： 找到笼子号 32 的动物们**
-
-```text
-𝞂(
-	⨝ (
-		animals,
-		cages,
-		animals.cageno = cages.no
-	),
-	bldg = 32
-)
-```
-
-> 你觉得数据库就是这样实现代码？
-
-```text
-⨝(
-	animals,
-	𝞂 (
-		cages,
-		bldg = 32
-	),
-	animals.cageno = cages.no
-)
-```
-
-### 关系代数的等价规则
-
-- 连接重排序（目的得到的 Join 记录最少，一般有贪心算法和动态规划算法）
-  - A ⨝ B = B ⨝ A
-  - (A ⨝ B) join C = A ⨝ (B ⨝ C)
-- 选择重排序
-  - 𝞂1(𝞂2(A)) = 𝞂2(𝞂1(A))
-- 选择下推
-  - 𝞂(A ⨝_pred B) = 𝞂(A) ⨝\_pred 𝞂(B)
-  - 𝞂可能仅用于一个表
-- 投影下推
-  - π(𝞂(A)) = 𝞂(π(A))
-  - 可以在应用投影操作之前或之后应用筛选操作，结果应该是一样的。前提是投影操作不会移除筛选条件中使用的字段
-  - 同样能应用在连接
-
-## 物理独立性
-
-物理独立性是指可以更改数据的表示方式而无需修改代码的能力。
-
-例子
-
-```sql
+```SQL
 SELECT a.name FROM animals AS a, cages AS c
 WHERE a.cageno = c.no AND c.bldg = 32
 ```
 
-在上述查询中，并没有明确指定动物和笼子表格的数据表示方式。它们可以是排序的、存储在哈希表或树中等。如果改变了数据的物理表示方式，SQL 查询本身不会改变。
+- 查询语句中完全没有体现 `animals` 或 `cages` 表是如何存储表示的
+  - 它们可以是排序存储、哈希表或树结构等
+  - 改变物理存储表示不会改变 SQL 代码
+  - SQL 中不包含任何底层实现细节的指定
+- CODASYL 和 IMS 都在其查询 API 中暴露了依赖物理存储表示的操作
 
-## 逻辑独立性
+### 逻辑独立性
 
-逻辑数据独立性是指可以在不需要修改代码的情况下更改数据库 schema。
+如果我想在不修改应用程序代码的前提下修改数据库模式该怎么办？
 
-- 如果只是添加一个列或者表格，这并不会造成问题。
-- 视图（Views）允许我们将旧的模式映射到新的模式，使得旧的程序仍然可以正常工作。
-- 即使是在修改现有字段的情况下，通过良好的视图设计，也可以确保旧程序与新模式的兼容性。
+如果只是新增列或新增表，完全没有问题
 
-### 视图（View）简介
+**视图（Views）** 允许我们将旧模式映射到新模式，从而让旧程序继续正常运行，甚至在修改已有字段结构时也能做到
 
-**视图**是一个基于其他表的逻辑定义表的方式。
+### 视图的概念
 
-例如， 一个视图可以计算每个笼子中的动物数量
+视图是基于其他表定义的逻辑表。 例如，定义一个统计每个笼舍中动物数量的视图：
 
 ```sql
-CREATE VIEW cage_count AS
-(SELECT cageno, count(*)
-FROM animals JOIN cages ON animals.cageno = cages.no
-GROUP BY cageno
+CREATE VIEW cage_count AS (
+    SELECT cageno, count(*)
+    FROM animals JOIN cages ON cageno = no
+    GROUP BY cageno
 )
 ```
 
-这个视图可以像其他表一样在查询中使用。
+这个视图可以像普通表一样在其他查询中使用.
 
-**视图的例子**
+视图示例：原本每只动物只有一个喂食时间，假设我想为动物增加“多个喂食时间”的功能，该如何兼容旧程序？
 
->假设我想要添加多个喂食时间？
->
->如何支持旧程序？
-
-- 将现有的 `animals` 表重命名为 `animals2`。
-- 创建一个 `feedtimes` 表格。
-- 从 `animals2` 中复制喂食时间数据。
-- 从 `animals2` 中移除 `feedtime` 列。
-- 创建一个名为 `animals` 的视图，该视图是对 `animals2` 和 `feedtimes` 表的查询
+1. 将现有的 `animals` 表重命名为 `animals2`
+2. 创建新的 `feedtimes` 表（包含 `animalid` 和 `feedtime`）
+3. 将喂食时间数据从 `animals2` 复制到 `feedtimes`
+4. 从 `animals2` 中删除 `feedtime` 列
+5. 创建一个名为 `animals` 的视图，它是对 `animals2` 和 `feedtimes` 的联合查询：
 
 ```sql
--- 创建一个名为 animals 的视图，查询 animals2 和 feedtimes 表
-CREATE VIEW animals AS
-SELECT a.name, a.age, a.species, a.cageno,
-       (SELECT feedtime FROM feedtimes WHERE animalid = a.id LIMIT 1) AS feedtime
-FROM animals2 a
-);
+CREATE VIEW animals AS (
+    SELECT name, age, species, cageno,
+           (SELECT feedtime FROM feedtimes WHERE animalid = id LIMIT 1)
+    FROM animals2
+)
 ```
 
-## 总结： IMS vs. CODASYL vs. 关系型
+IMS vs. CODASYL vs. 关系模型
 
 ![截屏 2024-07-16 11.04.29](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695e3445f009.png)
-
-## SQL
-
-### Join（联接）
-
-#### 引入
-
-![截屏 2024-07-16 11.36.49](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695ead864fcb.png)
-
-加入饲养员和笼子的关系如上所示
-
-Schema:
-
-- Animals: (aid, name, age, species, acageno)
-- Cages(no, feedtime, bldg)
-- Keepers(id, name)
-- keeps(kid, cageno)
-
-**找到 32 号建筑物中的所有笼子**
-
-- 命令式
-
-  ```text
-  for each row a in animals:
-  	for each row c in cages:
-  		if a.acageno = c.no and c.bldg = 32
-  			output a
-  ```
-
-- 声明式
-
-  ```sql
-  SELECT name
-  FROM animals, cages
-  WHERE acageno = no AND bldg = 32;
-  ```
-
-- 另外一种声明式语法
-
-  ```sql
-  SELECT name
-  FROM animals JOIN cages on acageno = no
-  WHERE bldg = 32;
-  ```
-
-### 别名与歧义
-
-![截屏 2024-02-18 21.30.26](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6695f062a140d.png)
-
-**例子： 喂养熊的所有饲养员**
-
-```sql
-SELECT name FROM keepers JOIN keeps ON id = kid
-JOIN cages on cageno = no
-JOIN animals on cageno = no
-Where species = 'bear'
-```
-
-> 这个 sql 语句并不能使用，为什么？
-
-因为 SELECT name 时候这个 name 的指代不明确，没有指明是哪个实体。改成 animals.name 即可
-
-### 聚合
-
-**例子： 找到每个笼子由多少个饲养员管理**
-
-```sql
-SELECT no, count(*)
-FROM cages JOIN keeps ON on=cageno
-GROUP BY no
-```
-
-> 那没有饲养员管理的笼子呢？
-
-可以使用右联或者外联
-
-> [!IMPORTANT]
->
-> count(*)， 所有行都被统计（包括 NULL）
->
-> count(col) ，只统计非空的值的行
-
-### Join（联接）
-
-#### 左联
-
-```sql
-T1 LEFT JOIN T2 ON pred
-```
-
-- 所有满足 `pred` 条件的 `T1 x T2` 行。
-
-- 以及 `T1` 中没有与 `T2` 中任何行匹配的所有行（这些行的 `T2` 列值将为空）。
-
-#### 右联
-
-与左联类似，但是方向相反
-
-```sql
-T1 LEFT JOIN T2 ON pred
-```
-
-- 所有满足 `pred` 条件的 `T1 x T2` 行。
-
-- 以及 `T2` 中没有与 `T1` 中任何行匹配的所有行（这些行的 `T1` 列值将为空）。
-
-#### 外联/全联
-
-即把左联结果表+右联结果表组合在一起，然后过滤掉重复的
-
-```sql
-T1 OUTER JOIN T2 ON pred
-```
-
-#### 内联（默认）
-
-```sql
-T1 INNER JOIN T2 ON pred
-# 或者直接
-T1 JOIN T2 ON pred
-```
-
-- 所有满足 `pred` 条件的 `T1 x T2` 行
-- 如果某行在其中一个表中没有匹配的行，那么这行将不会出现在结果集中
-
-#### 自联
-
-**例子，查找照顾熊和长颈鹿的所有管理员**
-
-```sql
-SELECT keepers.name
-FROM keepers JOIN keeps ON id = kid
-JOIN cages ON cageno = no
-JOIN animals ON acageno =cageno
-WHERE species = 'Bear' AND = species = 'Giraffe'
-```
-
-> 这个 SQL 并没有效果，为什么？
-
-需要构建两个表，Bear keepers 和 Giraffe keepers，然后取交集
-
-**先构建 Bear keepers 表**
-
-![image-20240716175623140](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/669643ca5ca5f.png)
-
-![image-20240716175718377](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66964401c8d10.png)
-
-**再构建 Giraffe keepers 表**
-
-![截屏 2024-07-16 17.59.04](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6696447286c80.png)
-
-**最后联接**
-
-![截屏 2024-07-16 17.59.46](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6696449ba2f3d.png)
-
-## SQL 必要练习 + 论文阅读
-
-1、 [完成 SQL 的练习]([1. SQL — A Practical Introduction to Databases (runestone.academy)](https://runestone.academy/ns/books/published/practical_db/PART1_SQL/index.html))
-
-2、 [完成关系模型（3.1 节）的练习]([3. RELATIONAL DATABASE THEORY — A Practical Introduction to Databases (runestone.academy)](https://runestone.academy/ns/books/published/practical_db/PART3_RELATIONAL_DATABASE_THEORY/index.html))
-
-3、 阅读参考书上的 Michael Stonebraker 和 Joseph Hellerstein 的文章《What Goes Around Comes Around》中的第 1 至 4 节
-
-4、（可选）关系模型的开山鼻祖论文； E.F. Codd. A relational model of data for large shared data banks. Communications of the ACM, 1970.[[PDF](http://portal.acm.org/ft_gateway.cfm?id=362685&type=pdf&coll=GUIDE&dl=GUIDE&CFID=1781172&CFTOKEN=98614393)].
-
-回答以下问题：
-
-- 哪些类型的程序在 SQL 中编写起来容易？哪些类型的程序较难？
-- 您觉得声明式编程比命令式编程更容易还是更难？
-- 什么是数据独立性的概念？为什么它很重要？
-- 关系模型背后的关键思想是什么？它们为何优于之前的模型？关系模型在哪些方面具有限制性？
-- “分层”模型（如 IMS 系统）与 Codd 提出的关系模型之间最重要的区别是什么？

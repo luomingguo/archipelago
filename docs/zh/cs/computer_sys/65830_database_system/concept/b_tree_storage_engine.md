@@ -1,10 +1,9 @@
 ---
 title: B-Tree 存储引擎与外存访问模型
 type: concept
-tags: [b-tree, disk-storage, solid-state-drive, block-io]
+tags: [B树, 磁盘存储, SSD, 块IO]
 status: complete
 ---
-
 # B-Tree 存储引擎与外存访问模型（B-Tree Storage Engines）
 
 > MIT 6.5830 · 核心存储结构专题 · 概念解析  

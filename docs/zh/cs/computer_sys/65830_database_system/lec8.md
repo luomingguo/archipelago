@@ -1,63 +1,176 @@
 ---
-title: '查询优化器：规则与代价'
+title: 查询优化器：规则与代价
 type: lecture
 lecture: 8
-tags: [query-optimizer, cost-model, dynamic-programming, cardinality-estimation]
+tags: [查询优化, 代价模型, 动态规划, 基数估计]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
+# Lec 8 查询优化
 
-# Lec 8 查询优化器：规则与代价
+## 一、回顾
 
-## TL;DR
+连接算法总结
 
-- 查询优化器是关系数据库中最具智力挑战的组件，通过在等价逻辑计划空间中执行代价估算，将声明式 SQL 映射为最优物理执行树。
-- 启发式规则优化（RBO）利用关系代数等价公理进行无条件正向重写（谓词下推、列裁剪与子查询扁平化）；代价估算（CBO）依赖统计信息（直方图与高频值 MCV）量化算子 I/O 与 CPU 成本。
-- 经典 Selinger 动态规划连接定序将左深树搜索空间从 $O(n!)$ 压缩至 $O(n \cdot 2^{n-1})$；引入“有趣序”（Interesting Orders）保留物理排序状态，有效避免了局部最优误杀全局最优解。
----
+| **算法 (Algo)**                                   | **I/O 成本**                                                 | **CPU 成本**                        | **是否在内存中 (In Mem?)** |
+| ------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------- | -------------------------- |
+| **嵌套循环 (Nested loops)**                       | $\vert{}R\vert{} + \vert{}S\vert{}$                          | $O(\{R\} \times \{S\})$             | $R$ 在内存中               |
+| **嵌套循环 (Nested loops)**                       | $\{S\}\vert{}R\vert{} + \vert{}S\vert{}$                     | $O(\{R\} \times \{S\})$             | 否                         |
+| **索引嵌套循环 (Index nested loops, $R$ 有索引)** | $\vert{}S\vert{} + \{S\}c \quad (c < 5)$                     | $O(\{S\}\log\{R\})$                 | 否                         |
+| **块嵌套循环 (Block nested loops)**               | $\vert{}S\vert{} + B\vert{}R\vert{} \quad (B = \vert{}S\vert{}/M)$ | $O(\{R\} \times \{S\})$             | 否                         |
+| **排序归并 (Sort-merge)**                         | $\vert{}R\vert{} + \vert{}S\vert{}$                          | $O(\{S\}\log\{S\})$                 | 两者均在内存中             |
+| **哈希连接 (Hash, 对 $R$ 建哈希)**                | $\vert{}R\vert{} + \vert{}S\vert{}$                          | $O(\{S\} + \{R\})$                  | $R$ 在内存中               |
+| **分块哈希 (Blocked hash, 对 $S$ 建哈希)**        | $\vert{}S\vert{} + B\vert{}R\vert{} \quad (B = \vert{}S\vert{}/M)$ | $O(\{S\} + B\{R\})(*)$              | 否                         |
+| **外部排序归并 (External Sort-merge)**            | $3(\vert{}R\vert{} + \vert{}S\vert{})$                       | $O(P \times \{S\}/P \log(\{S\}/P))$ | 否                         |
+| **简单哈希 (Simple hash, 未涵盖)**                | $P(\vert{}R\vert{} + \vert{}S\vert{}) \quad (P = \vert{}S\vert{}/M)$ | $O(\{R\} + \{S\})$                  | 否                         |
+| **Grace 哈希 (Grace hash)**                       | $3(\vert{}R\vert{} + \vert{}S\vert{})$                       | $O(\{R\} + \{S\})$                  | 否                         |
 
-## 架构演进与核心洞察
+- **注：** Grace 哈希通常是一个稳妥的选择；但如果内存大小接近表的大小，简单哈希可能更优。
+- 额外的排序开销使得排序归并连接缺乏吸引力，除非有办法按排好序的顺序访问表（例如**聚簇索引**），或者后续操作需要按有序输出数据（例如后续有 `ORDER BY`）。
 
-::: insight 优化器中的“测不准原理”与基数估计误差雪崩
-查询优化器绝非全知全能的数学神祇。它的致命弱点在于基数估计（Cardinality Estimation）的误差传播。由于多列之间普遍存在真实世界的数据相关性（如“车型=保时捷”与“价格>100万”），经典独立性假设（Attribute Value Independence）会导致连接基数估计出现几个数量级的偏差。代价模型在错误的基数输入下，极易选出一个极慢的笛卡尔积式计划。正如德国慕尼黑工大 Viktor Leis 在著名论文《How Good Are Query Optimizers, Really?》中所揭示的：当代价模型与搜索算法已经极其成熟时，基数估计的准确度决定了优化器的生死。
-:::
+## 二、查询优化
 
-## 课前阅读与文献研读 (Reading Assignment)
+查询优化目标：找到成本最低的查询计划。
+正如我们之前讨论的，存在许多种可能的成本函数，实现这一目标需要具备两个能力：
 
-> 本讲核心必读文献。System R 关系优化器奠基之作，系统阐述单表访问路径选择、基于动态规划的左深树（Left-Deep Trees）连接定序，以及保留“有趣的顺序（Interesting Orders）”的剪枝理论。  
-> 📖 **文献研读入口**：[必读论文精读：Access Path Selection（Selinger 关系查询优化器奠基之作）](./paper/selinger_query_optimization.md)
+1. 评估单个查询计划的成本
+2. 枚举（遍历）所有可能的计划选项
 
-## 核心机制与讲义正文
+### 成本估算
 
-> [!TIP] **[待补截图]** 建议截取官方课件 Slides 第 8 讲中关于“Selinger 动态规划搜索格子与左深树（Left-Deep Tree）剪枝流程图”。此处预留插图空间。
+**计划总成本：** $\text{Cost Plan} = \sum(\text{各计划算子的成本})$
 
-## 1. 课程导入：从声明式 SQL 到物理执行计划
+**算子成本：** $\text{Cost Plan Operator} \propto \text{算子输入数据的大小}$
 
-在关系型数据库管理系统（DBMS）中，用户提交的 SQL 查询具有高度的**声明式（Declarative）**特征：用户仅向系统声明“想要获得什么样的数据”，而绝不指定“如何逐步获取这些数据”。
+**确定算子输入的大小：**
 
-```text
-                  用户提交声明式 SQL 查询:
-        SELECT * FROM nation, customer, supplier
-        WHERE nation.nationkey = customer.nationkey
-          AND supplier.nationkey = customer.nationkey
-          AND nation.name = 'GERMANY';
-                                 |
-                                 v
-                     [ 词法 / 语法解析器 (Parser) ]
-                                 |
-                                 v
-                     [ 逻辑计划生成与语义绑定 (Binder) ]
-                                 |
-                     +-----------v-----------+
-                     |   查询优化器 (Optimizer)   |  <-- 决定系统生死的超级大脑
-                     +-----------+-----------+
-                                 |
-                                 v
-                  最优物理执行计划树 (Physical Plan)
-               (指定扫描方式、连接顺序、物理连接算子)
+- 对于**基表 (Base tables)**：等于其在存储中所占的大小（带索引的表可能支持谓词下推 Predicate push down）。
+- 对于**其他算子**：等于选择率（*Selectivity*） $\times$ 子节点的输出大小。
+  - **选择率：** 算子输出的数据占输入数据大小的比例。
+  - **连接选择率：** 相对于笛卡尔积大小的比例。
+
+#### 示例
+
+```sql
+/* 示例 */
+SELECT * FROM emp, dept, kids
+WHERE sal > 10k
+AND emp.dno = dept.dno
+AND emp.eid = kids.eid
 ```
 
-查询优化器的根本职责，就是在数以亿计的等价物理算子树中，寻找一条能够在有限的 CPU 时钟周期与外存 I/O 约束下以最快速度产出结果的执行路径。
+**基础参数：**
+
+- 每页 100 条元组，每页 10 KB，内存共 10 页
+- $\vert{}dept\vert{} = 100$ 条记录 $= 1$ 页 $= 10\text{ KB}$
+- $\vert{}emp\vert{} = 10\text{K}$ 条记录 $= 100$ 页 $= 1\text{ MB}$
+- $\vert{}kids\vert{} = 30\text{K}$ 条记录 $= 300$ 页 $= 3\text{ MB}$​（`kids` 表含外键，平均每个员工有 3 个孩子）
+
+![逻辑计划树](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261127180210744.png)
+
+*(图注数据：底层 `dept` 100 条，`emp` 10K 条；经过 `sal > 10k` [选择率 0.1] 过滤后剩 1000 条；与 `dept` 做 `dno=dno` 连接 [选择率 $\frac{1000}{100 \times 1000} = 0.01$] 后得 1000 条；再与 `kids` [30000 条] 做 `eno=eno` 连接后得 3000 条)*
+
+执行计划树与核心问题**：**
+
+- 用什么**连接顺序？** 为什么不先连接 `kids` 和 `emp`？
+- 用什么**连接算法？**
+- **索引扫描 vs 全表扫描？**
+
+#### 优化步骤
+
+针对每一种备选计划：
+
+1. 估算关系（表）的大小
+2. 估算选择率
+3. 计算中间结果的大小
+4. 评估计划中各个操作的成本
+5. 选择最佳计划
+
+##### 1. 估算关系的大小
+
+Selinger 统计信息（*Selinger Statistics*）
+
+- **`NCARD(R)`** — “关系基数（Relation cardinality）”：表 $R$ 中的记录（元组）总数
+- **`TCARD(R)`** — 表 $R$ 占用的磁盘页数
+- **`ICARD(I)`** — 索引 $I$ 中的键（不同值 / distinct values）的数量
+- **`NINDX(I)`** — 索引 $I$ 占用的磁盘页数
+- 索引中的**最小值 (Min)** 和**最大值 (Max)** 键
+
+注：现代数据库使用更复杂的统计信息——两节课后我们将探讨 Postgres 的实现以及一些前沿研究技术。
+
+##### 2. 估算选择率
+
+**$F(\text{pred})$​**：谓词的选择率 = 谓词未过滤掉的记录所占的比例。
+
+谓词类型 1：$\text{col} = \text{val}$
+
+**随堂测验 (Clicker)：** 对于 $\text{col} = \text{val}$ 的选择率，哪一个是最佳估算值？
+
+- A. $1 / \text{TCARD}(R)$
+- B. $\text{ICARD}(I) / \text{NCARD}(I)$
+- **C. $1 / \text{ICARD}(I)$** *(注：下一页揭晓的标准答案，即 1 除以索引中不同键值的总数)*
+- D. $(\text{max key} - \text{val}) / \text{ICARD}(I)$​
+
+**$\text{P1 AND P2}$**：$$F(\text{P1}) \times F(\text{P2})$$
+
+**$\text{P1 OR P2}$**：$$1 - P(\text{两个谓词均不满足}) = 1 - (1 - F(\text{P1})) \times (1 - F(\text{P2}))$$
+
+*注：以上计算均基于**均匀分布假设 (uniformity assumption)**（即各条件相互独立且分布均匀）。*
+
+##### 3. 计算中间结果的大小
+
+- **执行计划树参数：**
+  - `dept` 表：$\text{NCARD}_d = 100$
+  - `emp` 表：$\text{NCARD}_e = 10000$，经过选择算子 $\sigma_{\text{sal} > 10\text{k}}$（选择率 $F_1 = 0.1$）
+  - 两者进行连接 `dno = dno`（选择率 $F_2 = 0.01$），再与 `kids` 表（30000 条）做连接 `eno = eno`
+
+**随堂测验：**`dept` 与过滤后的 `emp` 连接后的中间结果大小（`?` 处）是多少？
+
+- **A) $100 \times (10000 \times 0.1) \times 0.01 = 1000$**
+- B) $10000 \times 0.1 = 1000$
+- C) $10000 \times 0.1 \times 0.01 = 10$
+- D) $10000 \times 0.1 \times 100 = 100000$ 答案解析
+
+**计算公式：**
+
+$$\text{NCARD}_d \times \text{NCARD}_e \times F_1 \times F_2 = 100 \times 10000 \times 0.1 \times 0.01 = 1000$$
+
+**执行计划树完整数据流：**
+
+- `emp` ($10000$) $\xrightarrow{\sigma_{\text{sal}>10\text{k}}\ (F_1=0.1)}$ $1000$ 条
+- `dept` ($100$) $\bowtie_{\text{dno}=\text{dno}\ (F_2=0.01)}$ 过滤后的 `emp` ($1000$) $\rightarrow$ **$1000$ 条**
+- 上述结果 ($1000$) $\bowtie_{\text{eno}=\text{eno}}$ `kids` ($30000$) $\rightarrow$ **$3000$ 条**
+
+第 15 页：基表操作的成本 (Cost of Base Table Operations)
+
+##### 4. 评估计划中各个操作的成本
+
+**总成本公式：**
+
+$$\text{Cost} = \text{读取的页数 (pages read)} + W \times \text{评估的记录数 (records evaluated)}$$
+
+*(其中 $W$ 代表单次 CPU 操作的权重)*
+
+**唯一索引上的等值谓词 (Equality predicate with unique index)：**
+
+$$\text{Cost} = 1 + 1 + W$$
+
+- 第 1 个 $1$：B+ 树索引查找（假设只需 $1$ 次 I/O）
+- 第 2 个 $1$：堆文件 (Heap File) 数据页查找（$1$ 次 I/O）
+- $W$：对查找到的记录进行谓词评估的 CPU 开销
+
+第 16 页：基表操作的成本 — 随堂测验
+
+*(高亮当前步骤：4. 评估计划中各个操作的成本)***随堂测验 (Clicker)：** 对于**聚簇索引 (Clustered index)** 上选择率为 $F$ 的范围查询 (range scan)，其成本计算公式是哪一个？
+
+- A: $F \times \text{TCARD} + W \times (\text{读取的元组数})$
+- B: $F \times (\text{NINDX} + \text{NCARD}) + W \times (\text{读取的元组数})$
+- C: $F \times \text{NINDX} + W \times (\text{读取的元组数})$
+- **D: $F \times (\text{NINDX} + \text{TCARD}) + W \times (\text{读取的元组数})$** *(注：下一页揭晓的标准答案)*
+
+第 17 页：基表操作的成本 — 完整总结
+
+*(高亮当前步骤：4. 评估计划中各个操作的成本)*
 
 ![查询优化器四大核心模块架构图](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/66bfffe1bc0fe.png)
 

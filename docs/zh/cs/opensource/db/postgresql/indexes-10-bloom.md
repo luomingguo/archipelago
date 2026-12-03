@@ -42,7 +42,7 @@ Bloom 索引允许针对每个被索引字段单独配置"要置多少位"（也
 create extension bloom;
 
 create index flights_bi_bloom on flights_bi
-using bloom(airport_code, airport_utc_offset, flight_no, flight_type, 
+using bloom(airport_code, airport_utc_offset, flight_no, flight_type,
     aircraft_code, seat_no, fare_conditions, passenger_id, passenger_name)
 with (length=96, col1=7, col2=7, col3=7, col4=7, col5=7, col6=7, col7=7, col8=7, col9=7);
 ```
@@ -108,7 +108,7 @@ DEFAULT FOR TYPE interval USING bloom AS
 
 ## 属性核对
 
-**访问方法级**：`can_order`: 不支持；`can_unique`: 不支持；`can_multi_col`: **支持**（这本身就是 Bloom 存在的意义——服务多列联合等值查询）；`can_exclude`: 不支持。
+**访问路径级**：`can_order`: 不支持；`can_unique`: 不支持；`can_multi_col`: **支持**（这本身就是 Bloom 存在的意义——服务多列联合等值查询）；`can_exclude`: 不支持。
 
 **索引级**：只支持位图扫描（`bitmap_scan`），不支持普通索引扫描（`index_scan`，因为索引结构本身没有导航能力，无法逐条定向返回）。
 

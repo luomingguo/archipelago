@@ -1,22 +1,67 @@
 ---
-title: '分布式事务与两阶段提交'
+title: 分布式事务与两阶段提交
 type: lecture
 lecture: 16
-tags: [distributed-transactions, two-phase-commit, presumed-abort, atomic-commit]
+tags: [分布式事务, 2PC, 假定中止, 原子提交]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 16 分布式事务与两阶段提交
 
-## TL;DR
+## 一、回顾
 
-- 分布式事务解决跨多个物理数据分片的原子提交（Atomic Commit），任何单一分片发生异常均要求全局回滚。
-- 两阶段提交协议（2PC）通过准备（Prepare）与提交（Commit）两轮网络协商保证原子性，但存在协调者宕机引发的无限持锁阻塞缺陷。
-- 经典三阶段提交（3PC）在现实不可靠网络分区下存在严重脑裂风险，工业界普遍放弃使用。
-- 现代 NewSQL 核心架构采用“2PC 协调跨分片原子性 + Paxos/Raft 解决分片内多副本高可用”的融合范式，终结了协调者单点阻塞。
+![复制和分区示意](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261128150708102.png)
 
-## 架构演进与核心洞察
+回顾一下， 对于无共享架构，我们的目标是让多个物理节点对外表现得像一个单一的逻辑DBMS。
+
+我们该如何支持 ACID 事务？
+
+- 示例 1：同时预订一辆租车和一张机票，只有当两者都可用时才提交。
+- 示例 2：从银行 1 向银行 2 转账。
+
+## 二、分布式事务
+
+与单节点事务类似，包含两个部分：
+
+- 并发控制，以提供隔离性 / 可串行化（Isolation / Serializability）
+  - 单节点的并发控制机制通常只需做微调即可适用。
+- 原子提交，，以提供原子性 / 持久性（Atomicity / Durability）
+  - 在单节点上：使用 ARIES 恢复算法。
+  - 我们能否也将其扩展到分布式环境中？
+
+### 朴素方案 I
+
+**想法**：在每个组件（节点）上运行 ARIES 算法。其中一个工作节点（协调者）将提交记录刷盘（flush）并宣布提交（commit）。通知所有其他节点释放锁。**这样可行吗？**
+
+![image-20261128151325611](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261128151325611.png)
+
+*图示流程*：应用服务器（Application Server）向协调者（Coordinator / Node 1）发起请求，Node 1 写入 `<T1 COMMIT>` 并标记为 `COMMITTED`，随后向参与者（Participant: Node 2, Node 3）发送提交指令，参与者返回 `OK` 并标记 `COMMITTED`。
+
+**翻车现场**
+
+![翻车现场](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261128151404384.png)
+
+*图示场景*：协调者（Node 1）已经写入 `<T1 COMMIT>` 并标记 `COMMITTED`，但参与者 Node 2 和 Node 3 发生了故障（起火图标）。
+
+**问题核心**：**在确认所有组件都具备可恢复性（recoverable）之前，不能提交事务！**
+
+### 朴素方案 II
+
+![朴素方案2](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261128151515681.png)
+
+*图示流程*：协调者（Node 1）先向参与者（Node 2, Node 3）发送 `COMMIT?`（询问是否可以提交），参与者各自执行并标记 `COMMITTED` 后回复，协调者随后写入 `<T1 COMMIT>`。
+
+![朴素方案II的翻车](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261128151656246.png)
+
+*图示场景*：协调者（Node 1）询问 `COMMIT?`，Node 2 回复已提交，但 Node 3 发生**死锁（Deadlock!）**，事务被终止并回复 **`ABORT!`**（中止）。
+
+**问题核心**：**如果组件（参与者）在之后还能反悔（renege），就不能提交事务！**
+
+### 2PC方案
+
+**核心思路**：参与者（Participants）先在本地执行“提交”，但先不真正提交，而是等待一轮通信确认后再正式提交，—— 我们将这个中间状态称为 **“已准备（PREPARED）”**，这就是所谓的 两阶段提交（Two-Phase Commit，简称 2PC）
+
+![2PC示例](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261128151842324.png)
 
 ::: insight 2PC 与 Paxos 的黄金组合
 许多人容易混淆两阶段提交（2PC）与 Paxos 共识协议的职责边界。2PC 解决的是“原子提交（Atomic Commit）”——各个参与者节点管理着互不相同的数据分区，只要有一个节点违反完整性约束，所有节点必须集体回滚；而 Paxos/Raft 解决的是“复制共识（Consensus）”——各个节点保存同一份数据的冗余副本，只要多数派存活即可达成共识并持续对外服务。现代工业级分布式数据库（如 Google Spanner、CockroachDB、TiDB）的最佳实践是：底层多副本用 Paxos/Raft 保障单分片高可用与无阻塞选举，上层跨分片事务用 2PC 保证分布式全局原子性。

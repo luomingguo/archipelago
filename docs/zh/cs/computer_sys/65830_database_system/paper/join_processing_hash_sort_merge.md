@@ -1,11 +1,10 @@
 ---
-title: 'Join Processing in Database Systems：大内存时代连接算法代价与演进'
+title: Join Processing in Database Systems：大内存时代连接算法代价与演进
 type: paper
-tags: [join-algorithms, hash-join, sort-merge-join, memory-management]
+tags: [连接算法, 哈希连接, 排序归并连接, 内存管理]
 status: complete
 source: 'https://dl.acm.org/doi/10.1145/6456.6457'
 ---
-
 # Join Processing in Database Systems：大内存时代连接算法代价与演进
 
 > **论文作者**：Leonard D. Shapiro  

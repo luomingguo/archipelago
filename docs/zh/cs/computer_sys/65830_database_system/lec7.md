@@ -1,12 +1,11 @@
 ---
-title: '连接算法与物理执行'
+title: 连接算法与物理执行
 type: lecture
 lecture: 7
-tags: [join-algorithms, hash-join, sort-merge-join, grace-hash-join]
+tags: [连接算法, 哈希连接, 排序归并连接, Grace哈希连接]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 7 连接算法与物理执行
 
 ## TL;DR
@@ -28,15 +27,15 @@ source: 'https://dsg.csail.mit.edu/6.5830/'
 
 ## 课前阅读与文献研读 (Reading Assignment)
 
-> 本讲核心必读文献。Shapiro 1986 经典 TODS 论文，深入推导 Grace Hash Join、Hybrid Hash Join 与 Sort-Merge Join 在不同主存缓冲区限制下的精确 I/O 代价模型与适用边界。  
+> 本讲核心必读文献。Shapiro 1986 经典 TODS 论文，深入推导 Grace Hash Join、Hybrid Hash Join 与 Sort-Merge Join 在不同主存缓冲区限制下的精确 I/O 代价模型与适用边界。
 > 📖 **文献研读入口**：[必读论文精读：Join Processing in Database Systems（大内存时代连接算法代价与演进）](./paper/join_processing_hash_sort_merge.md)
 
 ## 核心机制与讲义正文
 
 > [!TIP] **[待补截图]** 建议截取官方课件 Slides 第 7 讲中关于“Grace Hash Join 外存哈希分桶与内存逐桶探测物理内存布局图”。此处预留插图空间。
 
-> MIT 6.5830 / 6.5831 · Database Systems · 第 7 讲  
-> 授课教授：Prof. Tianyu Li, Prof. Michael Cafarella, Prof. Sam Madden  
+> MIT 6.5830 / 6.5831 · Database Systems · 第 7 讲
+> 授课教授：Prof. Tianyu Li, Prof. Michael Cafarella, Prof. Sam Madden
 > 经典参考书与文献：*Readings in Database Systems* (5th Edition, Red Book), *Application of Hash to Data Base Machine (1983)*
 
 ## 核心机制与物理符号约定
@@ -305,11 +304,11 @@ while (i < {R} and j < {S}):
 ## 经典文献精读与研讨思考题
 
 ### 权威文献清单
-1. **Grace Hash Join 开山论文**：  
-   Masaru Kitsuregawa, Hidehiko Tanaka, Tohru Moto-oka.  
+1. **Grace Hash Join 开山论文**：
+   Masaru Kitsuregawa, Hidehiko Tanaka, Tohru Moto-oka.
    *“Application of Hash to Data Base Machine and Its Architecture”*. New Generation Computing, 1983.
-2. **连接算法大内存时代代价分析经典文献**：  
-   Leonard D. Shapiro.  
+2. **连接算法大内存时代代价分析经典文献**：
+   Leonard D. Shapiro.
    *“Join Processing in Database Systems with Large Main Memories”*. ACM TODS, 1986.
 
 ### 核心研讨思考题
@@ -329,8 +328,8 @@ while (i < {R} and j < {S}):
 
 ## 详细机制推导与原版课堂图解
 
-> MIT 6.5830 / 6.5831 · Database Systems · 第 7 讲  
-> 核心教材：*Readings in Database Systems* (5th Edition, Red Book)  
+> MIT 6.5830 / 6.5831 · Database Systems · 第 7 讲
+> 核心教材：*Readings in Database Systems* (5th Edition, Red Book)
 > 配套实验：GoDB (Go-based Database Engine)
 
 ## 本讲导览
@@ -340,7 +339,7 @@ while (i < {R} and j < {S}):
 - 索引
   - 聚簇索引 vs 聚簇索引
 
-- 访问方法
+- 访问路径
 
   - 堆文件/堆扫描
 
@@ -607,9 +606,9 @@ LSM-树索引
 
 学习型索引
 
-## 访问方法
+## 访问路径
 
-为了确定访问方法开销，我们约定几个关键指标
+为了确定访问路径开销，我们约定几个关键指标
 
 - n：代表元组数量
 - P：代表存储一个数据库文件所需的页数

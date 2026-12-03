@@ -97,7 +97,7 @@ async function lintFile(file, docsDir) {
         const duplicates = tags.filter((tag, i) => tags.indexOf(tag) !== i)
         if (duplicates.length) out.push(f('error', 'duplicate-tags', `tags 重复：${[...new Set(duplicates)].join(', ')}`))
         const invalid = tags.filter((tag) => !TAG_RE.test(tag))
-        if (invalid.length) out.push(f('error', 'bad-tag-format', `tags 应为小写 kebab-case：${invalid.join(', ')}`))
+        if (invalid.length) out.push(f('error', 'bad-tag-format', `tags 仅允许中文、字母、数字、连字符和 +：${invalid.join(', ')}`))
       }
     }
     if (fm.status && !VALID_STATUS.has(fm.status)) {

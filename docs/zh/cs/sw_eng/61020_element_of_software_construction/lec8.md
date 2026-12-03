@@ -1,248 +1,217 @@
 ---
-title: 用接口、泛型、枚举和函数定义 ADT
+title: 用接口、泛型、枚举与函数定义 ADT
 type: lecture
 lecture: 8
-tags: [interface, subtyping, generics, enum, abstract-data-type]
+tags: [接口, 子类型, 泛型, 枚举, 抽象数据类型]
 status: complete
-source: 'https://web.mit.edu/6.102/www/sp24/classes/08-interfaces-subtyping/'
+source: 'https://web.mit.edu/6.102/www/sp26/classes/08-interfaces-subtyping/'
 ---
-# Lec 8 用接口、泛型、枚举和函数定义 ADT
+# Lec 8 用接口、泛型、枚举与函数定义 ADT（Defining ADTs with Interfaces, Generics, Enums, and Functions）
 
 ## TL;DR
 
-- 接口把 ADT 的操作规格与具体实现分离，使客户端依赖稳定抽象，并允许多个实现通过同一静态类型互换。
-- 行为子类型要求子类型不加强前置条件、不削弱后置条件；仅有相同方法形状并不足以保证语义可替换。
-- TypeScript 的结构子类型使用方便，但编译器主要检查形状，无法自动验证方法规格和可变性承诺是否兼容。
-- 泛型用于定义一族类型安全的 ADT，枚举适合有限值集合，工厂函数则可以隐藏具体实现类和构造策略。
+- 接口（`interface`）只声明 ADT 的公开操作签名与规格，将抽象边界从具体实现类剥离，使多种表示得以在同一程序中共存。
+- 行为子类型要求子类型规格至少与父类型一样强（不加强前置条件、不削弱后置条件）；TypeScript 结构子类型只检查形状，无法自动校验语义或不可变性。
+- 类继承会连带继承私有表示并引发表示耦合，应优先使用接口；方法调用按动态类型派发，静态检查则依据静态类型。
+- 泛型支持参数化定义一族 ADT，枚举适合有限不可变常量集，Getter/Setter 与工厂函数可进一步隐藏实现类。
 
-## ADT 的多种实现工具
+## ADT 的多样化定义方式与学习目标
 
-本节将介绍实现抽象数据类型的各种方法，包括：
+本讲系统梳理在 TypeScript（以及软件工程通用语境）中定义抽象数据类型的多种语言机制，包括：
 
-- 接口： 分离 ADT 的接口与其实现
-- 泛型：用泛型类型参数定义一系列的 ADT
-- 枚举： 定义具有一小组有限值的 ADT
-- 对不透明类型操作的全局函数，在 TypeScript 中很少见，但在非面向对象语言中很常见。
+- **接口（Interfaces）**：将 ADT 的公开接口与其具体实现彻底分离；
+- **泛型（Generic types）**：借助类型参数定义一整族参数化的 ADT；
+- **枚举（Enumerations）**：定义只有少数有限不可变值的 ADT；
+- **操作不透明类型的全局函数（Global functions on an opaque type）**：在 TypeScript 中较少见，但在非面向对象语言（如 C）中十分常见。
 
-我们还将讨论子类型（subtyping），即由其规范确定的两种类型之间的关系，并会区分子类化（subclassing）
+同时，我们还会探讨**子类型（subtyping）**——一种完全由规格强弱决定的类型关系，并将其与涉及内部表示继承的**子类化/继承（subclassing）**严格区分开来。
 
-完成今天的课程后，你应该能够： 使用类、接口、泛型和枚举定义 ADT 判断一个类型是否是另一个类型的子类型。
+完成本讲学习后，你应当能够：
+
+- 熟练使用类、接口、泛型和枚举定义 ADT；
+- 准确判断一个类型是否是另一个类型的行为子类型。
 
 ## 接口
 
-TypeScript 的接口（interface）是一种表达抽象数据类型的机制。在 TS 中，接口是一个方法签名列表，这些方法没有方法体。当一个类在其 implements 子句中实现了某个接口，并为该接口的所有方法提供具体实现（方法体）时，就认为该类实现了这个接口。
+TypeScript 的 `interface` 是表达抽象数据类型的有力语言机制。接口是一份**不含方法体的方法签名列表**；当某个类在其 `implements` 子句中声明该接口并为其中全部方法提供实现体时，即实现了该接口。
 
-因此，在 TypeScript 中定义抽象数据类型的一种方式，就是通过接口来定义该类型的规范（即方法签名），而将该类型的具体实现放在实现该接口的类中。
+用接口定义 ADT 的显著优势有两点：
+1. **彻底的契约隔离**：接口只包含客户端需要知道的规格，里面根本不存在内部表示（甚至没有私有字段）。客户端只需阅读接口即可理解 ADT，绝不会无意中依赖任何内部实现细节。
+2. **多实现共存**：同一个程序中可以同时存在实现同一接口的多个不同表示类。而在 [Lec 6](./lec6.md#示例用不同表示实现-mystring) 中仅用单个类定义 `MyString` 时，两种表示无法在同一个程序里共存。
 
-接口可以只向客户端程序员暴露使用契约（contract），而不会暴露实现细节。客户端程序员只需阅读接口定义，就能了解该抽象数据类型的功能，无需也无法依赖其内部表示，因为接口中根本就没有这些内容（甚至连私有字段也没有）。这样，接口和实现被彻底地分离，位于不同的类中，遵循了良好的模块化设计原则。
+TypeScript 静态检查会自动拦截不少实现错误（例如漏写接口方法或返回值类型不匹配），但**编译器无法替你检查方法体是否遵守注释中写明的语义规格**。
 
-### TypeScript 的接口
+### TypeScript 接口的语法规则
 
-TypeScript 的接口语法上只包含抽象数据类型的规范，即它的 公共方法签名 和 公共实例方法签名。每个方法签名都以分号结尾。
+- 语法上，接口只声明 ADT 的公开方法签名与公开成员签名，每条方法签名以分号结束；
+- 接口**不能包含任何表示信息**——不能声明 `private` 字段，也不能包含方法体；
+- 接口**不应包含**抽象函数（AF）、表示不变式（RI）或防表示暴露论证，因为这些都依赖于具体的内部表示；
+- 因为接口没有内部表示，TypeScript 禁止直接用 `new` 实例化接口（例如 `new ArrayLike<number>()` 是静态错误），必须实例化具体实现类（如 `new Array<number>()`）。
 
-接口**不能包含实现信息**，所以不能声明任何私有字段，也不能包含方法体。
+::: example 阅读练习：TypeScript interfaces（审查 `Curve` 与 `ArrayCurve`）
+考察下面表示平面上不可变曲线的接口与实现类：
 
-接口中也**不应包含**抽象函数、表示不变量、或者“防止表示暴露”的说明，因为这些内容都依赖于具体表示（即类中的内部状态）
+```ts
+      /** Represents an immutable curve in the plane. */
+      interface Curve {
 
-> 定义了一个接口 `Curve` 和它的一个实现类 `ArrayCurve`，用于表示平面上的不可变曲线（immutable curve）
->
-> ```ts
-> /** Represents an immutable curve in the plane. */
-> interface Curve {
->     /** @returns true if the point (x,y) lies on this curve */
->     contains(x: number, y: number): boolean;
->
->     /** @returns a curve formed by connecting this with that */
->     join(that: Curve): ArrayCurve; /* A */
-> }
->
-> /** Implementation of Curve. */
-> class ArrayCurve implements Curve {
->     /** make a one-point curve */
->     public constructor(x: number, y: number) { ... }
->
->     /** @returns a curve formed by connecting this with that */
->     public join(that: Curve): ArrayCurve { ... }
->
->     /** @returns the total path length of this curve */
->     public pathLength(): number { ... }
-> }
-> ```
->
-> 这是对接口 `Curve` 的一个具体实现类，表示的是用一系列点数组成的曲线（从命名 `ArrayCurve` 推测的）。
->
-> 以下关于 `Curve` 和 `ArrayCurve` 的论述，正确还是错误：
->
-> 1. 有标签 A 的一行有问题，接口和类之间的相互引用了。
-> 2. 标签 A 的一行有问题，因为它不是表示无关性（representation independence）
+          /** @returns true if the point (x,y) lies on this curve */
+          contains(x: number, y: number): boolean;
 
-Solution：
+          /** @returns a curve formed by connecting this with that */
+/* A */   join(that: Curve): ArrayCurve;
 
-1.  错误。 在 TypeScript 中，类和接口之间的循环引用是合法的，有时甚至是必要的。就像函数可以是递归的（调用自身）或相互递归的（相互调用）一样，类型也可以是递归的（使用自身）或相互递归的（相互使用），这意味着循环引用。我们将在后续课程中更多地了解递归数据类型。
-2. 正确。 返回 ArrayCurve 会使所有 Curve 客户端知晓 ArrayCurve 的实现，甚至可能依赖于该实现。连接操作应该返回 Curve，而不是 ArrayCurve。
+      }
+
+      /** Implementation of Curve. */
+      class ArrayCurve implements Curve {
+
+          /** make a one-point curve */
+          public constructor(x: number, y: number) { ... }
+
+          /** @returns a curve formed by connecting this with that */
+          public join(that: Curve): ArrayCurve { ... }
+
+          /** @returns the total path length of this curve */
+          public pathLength(): number { ... }
+
+      }
+```
+
+逐条判断下列陈述真伪：
+
+1. **标记 `A` 的那一行有问题，因为 `Curve` 提到了 `ArrayCurve`，而 `ArrayCurve` 又提到了 `Curve`，构成了循环依赖。**
+   - **答案**：**False**。TypeScript 完全允许类和接口之间互相引用（递归或互递归类型非常常见且合法）。
+2. **标记 `A` 的那一行有问题，因为它不具备表示独立性。**
+   - **答案**：**True**。`Curve` 接口把返回类型写死成了具体实现类 `ArrayCurve`，迫使所有客户端知晓并依赖 `ArrayCurve` 这一特定实现；正确做法是返回 `Curve`。
+3. **`ArrayCurve` 没有正确实现 `Curve`，因为它缺少 `contains()` 方法。**
+   - **答案**：**True**。`ArrayCurve` 声明了 `implements Curve`，却没有提供 `contains` 的实现，这会直接触发静态编译错误。
+4. **`ArrayCurve` 没有正确实现 `Curve`，因为它包含了一个 `Curve` 中没有的方法 `pathLength`。**
+   - **答案**：**False**。实现类可以自由提供接口之外的额外方法，只要完整实现了接口要求的所有方法且满足规格即可。
+:::
 
 ## 子类型
 
-回想一下，类型（type）是一组值以及相关操作。例如，TypeScript ArrayLike 类型由一个接口定义，该接口具有长度和 [..] 索引操作。
+回顾类型的基本定义：类型是一组值及与之关联的操作。以 TypeScript 内置接口 [`ArrayLike`](https://typhonjs-typedoc.github.io/ts-lib-docs/2023/esm/interfaces/ArrayLike.html) 为例，它定义了 `length` 和 `[..]` 索引操作。没有任何对象本身的运行时类型是 `ArrayLike`，所有合法的 `ArrayLike` 值要么是 `string`，要么是 `Array`，要么是其他实现了这些操作的类的实例。
 
-如果我们考虑所有可能的 ArrayLike 值，它们实际上都不是 ArrayLike 类型的对象：我们无法创建接口的实例。相反，这些值可能是字符串对象、数组对象，或者任何提供 ArrayLike 所需操作（即长度和 [..] 索引）的类的对象。
+::: definition 子类型（Subtype）与行为替换原则
+**子类型**本质上是**父类型（supertype）**的子集，例如 `string` 和 `Array` 都是 `ArrayLike` 的子类型。“**`B` 是 `A` 的子类型**”的含义是：**每一个 `B` 都是一个 `A`**；从规格角度看，即**每一个 `B` 都满足 `A` 的规格要求**。
 
-**子类型（subtype）** 只是 父类型（supertype） 的一个子集。例如：`string` 和 `Array` 是 `ArrayLike` 的子类型。当我们说 “**B 是 A 的子类型**” 时，意思是：**每一个 B 都是一个 A**。从规格（specification）的角度看： “**每一个 B 都满足 A 的规格要求**”。
+因此，只有当 **`B` 的规格至少和 `A` 一样强**（前置条件不比 `A` 更强，后置条件不比 `A` 更弱）时，`B` 才能成为 `A` 的真正子类型。
+:::
 
-只有当 **B 的规格至少和 A 一样强** 时，B 才能算作 A 的子类型。当我们声明一个实现接口的类时，TypeScript 编译器会自动强制执行部分要求：例如，它会确保 A 中的每个方法都出现在 B 中，并具有兼容的类型签名。类 B 必须实现 A 中声明的所有操作才能实现接口 A。
+当类 `B` 实现接口 `A` 时，TypeScript 编译器会自动强制满足其中一部分要求——检查 `A` 中的每个方法是否都在 `B` 中以[兼容的类型签名](https://www.typescriptlang.org/docs/handbook/type-compatibility.html#comparing-two-functions)出现。但编译器**无法**检查我们是否在逻辑上削弱了规格（比如收紧方法的前置条件、放宽后置条件，或违背接口承诺的不可变性）。因此，在 TypeScript 中声明子类型时，程序员必须亲自确保子类型规格至少与父类型一样强。
 
-但是编译器无法检查我们是否在逻辑上削弱了规格：例如，让方法在某些输入上有更严格的前置条件，或者在输出上放宽了后置条件，或者削弱了接口向客户端承诺的保证。因此，当你在 TypeScript 中声明一个子类型（例如通过 `implements` 实现接口）时，你必须自己确保这个子类型的规格至少与父类型一样强
+### 显式声明子类型：`implements` 与 `extends`
 
-### TypeScript 的子类型
-
-要声明类 B 是接口 A 的子类型，请使用 implements 语句：
+类实现接口使用 `implements`：
 
 ```ts
 class MyArray<Element> implements ArrayLike<Element> {
-  ....
+    ...
 }
 ```
 
-此声明要求 MyArray 实现（提供方法体）ArrayLike 中的所有操作，其规范至少与 ArrayLike 中的规范一样严格。TypeScript 会静态检查类型，但人类程序员必须检查规范的其余部分。
+即使不能用 `new` 实例化 `ArrayLike`，我们依然可以用 `ArrayLike` 作为变量、参数或返回值类型，只要最终用具体实现类对象（如 `MyArray`）初始化即可。
 
-请注意，即使我们无法创建 ArrayLike 接口的实例，我们仍然可以使用它来声明变量、参数和返回类型，只要它们最终使用来自具体子类型类（例如 MyArray）的对象进行初始化即可。
-
-还可以使用 extends 声明一个接口是另一个接口的子类型：
+接口继承另一个接口成为其子类型则使用 `extends`：
 
 ```ts
 interface ReversibleArrayLike<Element> extends ArrayLike<Element> {
-    // inherits signatures and specs of existing ArrayLike operations, and adds new ones:
+    // 继承 ArrayLike 已有操作的签名与规格，并新增操作：
 
     /** Reverse this array, mutating it in place. */
     reverse(): void;
 }
 ```
 
-由于 `ReversibleArrayLike` 也是一个 接口， 它并不会为 `ArrayLike` 中的操作提供任何具体实现。但它可以通过以下方式强化该类型的规格，强化已有的 ArrayLike 操作（比如`length`或索引访问`[i]`添加更严格的约束），或者添加新的操作。这里新增了一个 reverse 操作
-
-> [!NOTE]
->
-> TypeScript 的接口可以定义非方法属性，只不过不能是 private 的
+子接口同样不提供实现体，但它可以通过收紧已有操作规格或添加新操作（如这里的 `reverse()`）来加强类型规格。
 
 ### TypeScript 的结构子类型
 
-在 TypeScript 中，还有另一种方法可以将类型 B 变为类型 A 的子类型：**结构子类型（ Structural subtyping）**。使用结构子类型，B 不必在其声明中提及 A（无需 `B implements A `或 `B extends A`）。但是，如果 B 至少提供了 A 所需的所有操作——相同的公共方法和公共实例变量，并且类型兼容——那么 TypeScript 就会将 B 视为 A 的子类型。
+TypeScript 还支持另一种隐式的子类型机制——[**结构子类型（structural subtyping）**](https://www.typescriptlang.org/docs/handbook/type-compatibility.html)。使用结构子类型时，`B` 不必在声明中写 `implements A` 或 `extends A`；只要 `B` 至少提供了 `A` 所要求的全部公共方法和公共属性且类型兼容，TypeScript 就把 `B` 视为 `A` 的子类型。
 
 ```ts
 interface A {
-  foo(): void;
+    foo(): void;
 }
 
 class B {
-  foo() { console.log("ok"); }
+    foo(): void { console.log("ok"); }
 }
 
-let a: A = new B(); // ✅ 合法，因为 B“看起来像”A
+const a: A = new B(); // 合法：B 结构上满足 A
 ```
 
-结构子类型在 TS 中很方便，并且经常是必需的，但在类型安全方面存在漏洞，因为即使 B 的规范不兼容，他也允许 B 成为 A 的子类型（不看功能契约，只看结构契约）。举个例子， Array 和 ReadOnlyArray
+结构子类型在 TypeScript 中非常便利，但它也在类型安全上留了一道**漏洞**：只要结构形状匹配，哪怕 `B` 的行为规格与 `A` 冲突，编译器也放行。[`ReadonlyArray`](https://typhonjs-typedoc.github.io/ts-lib-docs/2023/esm/interfaces/ReadonlyArray.html) 与 `Array` 的关系就是经典例子：
 
-```ts
-const readonlyArr: ReadlyArray<number> = [1, 2, 3];
-```
+- `ReadonlyArray` 拥有 `Array` 的全部观察者和生成者方法，只是省略了修改者方法；因此 `Array` 是 `ReadonlyArray` 的结构子类型：
+  ```ts
+  const readonlyArr: ReadonlyArray<number> = [1, 2, 3];
+  readonlyArr.push(5);
+  // 静态错误：property 'push' does not exist on type 'readonly number[]'
+  ```
+- 反过来则不允许，`ReadonlyArray` 不是 `Array` 的子类型：
+  ```ts
+  const arr: Array<number> = readonlyArr; // 静态错误！缺少 mutator 方法
+  ```
 
-`[1, 2, 3]` 是一个 普通的 `Array`，是可变的，TS 允许它赋值给`ReadOnlyArray<number>`，因为`Array`包含了其所有的方法（如 map、 foreach 等），只是多个变更操作（如 push， pop），所以`Array`是`ReadOnlyArray`的结构子类型，你不能调用变更操作：
-
-```ts
-readonlyArr.push(5);
-// static error: property 'push' does not exist on type 'readonly number[]'
-```
-
-并且，还有一种陷阱，别名泄露导致“假只读”。
-
+::: pitfall 结构子类型与别名导致的“假不可变”漏洞
+如果先创建一个可变数组并保留其别名，再赋给 `ReadonlyArray`：
 ```ts
 const arr: Array<number> = [1, 2, 3];
 const readonlyArr: ReadonlyArray<number> = arr;
-```
-
-这里我们把 **同一个数组对象**同时赋值给了 `arr`（可变）和 `readonlyArr`（只读）。结果是：
-
-```ts
 arr.push(4);
-console.log(readonlyArr); // 打印：[1, 2, 3, 4]
-
+console.log(readonlyArr); // 打印 1,2,3,4
 ```
+尽管 `Array` 是 `ReadonlyArray` 的**结构子类型**，它却**不是真正的行为子类型**——因为 `Array` 契约并不保证不可变性！因此，构造可变集合后转为 `ReadonlyArray`/`ReadonlyMap`/`ReadonlySet` 时，务必丢弃所有指向原可变集合的别名。
+:::
 
-虽然 `readonlyArr` **类型上是只读的**，但由于我们还持有 `arr` 的可变引用，实际上还是改动了内容。这就破坏了 ReadonlyArray 的语义“它是不可变的”！这是结构化子类型的“漏洞”：Array 结构上符合 ReadonlyArray，但行为上不符合！
+::: example 阅读练习：不可变形状 vs. 可变形状子类型（Immutable shapes & Mutable shapes）
 
-> ```ts
-> interface MutableRectangle {
->     setSize(width: number, height: number): void;
-> }
-> ```
->
-> 这个接口表示一个**可变的矩形**，你可以任意设置宽高（例如 `setSize(3, 5)`）
->
-> ```ts
-> class MutableSquare implements MutableRectangle {
->     private side: number;
->     // 此处故意省略 setSize 实现，下面比较三种候选方案
-> }
->
-> ```
->
-> 现在你想实现一个**可变正方形类**，让它成为可变矩形的子类，重点问题是它必须实现 `setSize(width, height)`。但问题是：正方形必须保持 `width == height`。
->
->  看三个实现方案，并分析为什么都不符合行为子类型
->
-> 方案 1：
->
-> ```ts
->
-> /** Set this square's dimensions to width x height. Requires width == height. */
-> public setSize(width: number, height: number) { ... }
->
-> ```
->
-> 方案 2：
->
-> ```ts
-> /** Set this square's dimensions to width x height. Throws if width != height. */
-> public setSize(width: number, height: number) {
->     if (width != height) throw new Error("Not a square");
-> }
-> ```
->
-> 方案 3：
->
-> ```ts
-> /**
->  * If width == height, set to width x height.
->  * Otherwise, new dimensions are unspecified.
->  */
-> public setSize(width: number, height: number) { ... }
->
-> ```
+1. **Immutable shapes（不可变正方形是不可变矩形的子类型吗？）**：
+   ```ts
+   /** An immutable rectangle. */
+   interface ImmutableRectangle {
+       /** @returns the width of this rectangle */
+       getWidth(): number;
+       /** @returns the height of this rectangle */
+       getHeight(): number;
+   }
 
-Solution :子类型原则（Liskov Substitution Principle）要求：一个子类型必须能够替代父类型，并不违反父类型的契约。
+   /** An immutable square. */
+   class ImmutableSquare implements ImmutableRectangle {
+       private readonly side: number;
+       public constructor(side: number) { this.side = side; }
+       public getWidth(): number { return this.side; }
+       public getHeight(): number { return this.side; }
+   }
+   ```
+   - `ImmutableSquare.getWidth()` 是否满足 `ImmutableRectangle.getWidth()` 规格？**Yes**。
+   - `ImmutableSquare.getHeight()` 是否满足 `ImmutableRectangle.getHeight()` 规格？**Yes**。
+   - 整个 `ImmutableSquare` 规格是否满足 `ImmutableRectangle` 规格？**Yes**。每个不可变正方形都有确定的宽高且永不改变，完全满足不可变矩形的契约。
 
-方案 1： 不合法 —— 因为它 加强了前置条件
+2. **Mutable shapes（可变正方形是可变矩形的子类型吗？）**：
+   现在为可变矩形增加修改者方法 `setSize(width: number, height: number): void`（把矩形尺寸设为 `width × height`）。考察 `MutableSquare.setSize` 的三种候选规格，判断哪一种能合法加强 `MutableRectangle.setSize()`：
+   - **候选 1**：`Set this square's dimensions to width x height. Requires width = height.`
+     - **答案**：**No – stronger precondition（非法：加强了前置条件）**。父接口允许 `width != height`，子类型不能额外限制输入。
+   - **候选 2**：`Set this square's dimensions to width x height. @throws Error if width != height`
+     - **答案**：**No – specifications are incomparable（非法：规格不可比较）**。父接口在 `width != height` 时保证成功修改尺寸；候选 2 却在此情况下抛出异常而不修改尺寸，两者的允许结果集互不包含。
+   - **候选 3**：`If width = height, set this square's dimensions to width x height. Otherwise, new dimensions are unspecified.`
+     - **答案**：**No – weaker postcondition（非法：削弱了后置条件）**。前置条件相同，但在 `width != height` 时不再保证最终尺寸等于 `width × height`，违背了父接口的承诺。
 
-方案 2： 不合法 —— 因为它的行为 不兼容
+   结论：**可变正方形不是可变矩形的行为子类型！** 数学上的继承关系一旦遇到可变状态（mutability）往往不再成立。
+:::
 
-方案 3： 不合法 —— 因为 弱化了后置条件。 原始 `MutableRectangle.setSize()` 的语义是“设置并成功生效”，但这个子类却说“有时不一定生效”。
+## 示例：用接口重构 `MyString`
 
-## 例子： MyString
-
-我们看下这个例子
+回到 [Lec 6](./lec6.md#示例用不同表示实现-mystring) 的 `MyString`。把 `MyString` 改写为接口后，我们就能在同一个程序中共存多个实现：
 
 ```ts
 /**
  * MyString represents an immutable sequence of characters.
  */
-interface MyString { 
-
-    // We'll skip this creator operation for now
-    // /**
-    //  * @param s 
-    //  * @returns MyString representing the sequence of characters in s
-    //  */
-    // public constructor(s: string) { ... }
+interface MyString {
 
     /**
      * @returns number of characters in this string
@@ -258,12 +227,16 @@ interface MyString {
     /**
      * Get the substring between start (inclusive) and end (exclusive).
      * @param start starting index
-     * @param end ending index.  Requires 0 <= start <= end <= string length.
+     * @param end ending index. Requires 0 <= start <= end <= string length.
      * @returns string consisting of charAt(start)...charAt(end-1)
      */
     substring(start: number, end: number): MyString;
 }
-// 我们的第一个实现
+```
+
+简单实现 `SimpleMyString` 与共享底层数组的优化实现 `FastMyString` 都可以声明 `implements MyString`（并使用 TypeDoc 的 [`@inheritdoc`](https://typedoc.org/documents/Tags.__inheritdoc_.html) 标记继承接口方法上的规格文档）。注意看两个类如何在统一接口下采用截然不同的内部表示策略：`SimpleMyString` 每次调用 `substring` 时都通过 `slice` 分配一块独立的新数组，逻辑简单直观；而 `FastMyString` 则多维护了 `start` 和 `end` 两个边界索引，使 `substring` 无需拷贝字符数组就能在 $O(1)$ 时间内构造新视图：
+
+```ts
 class SimpleMyString implements MyString {
 
     private a: Uint16Array;
@@ -271,27 +244,21 @@ class SimpleMyString implements MyString {
     public constructor(s: string) {
         this.a = new Uint16Array(s.length);
         for (let i = 0; i < s.length; ++i) {
-           this.a[i] = s.charCodeAt(i);
+            this.a[i] = s.charCodeAt(i);
         }
     }
 
-    /**
-     * @inheritdoc
-     */
+    /** @inheritdoc */
     public length(): number {
         return this.a.length;
     }
 
-    /**
-     * @inheritdoc
-     */
+    /** @inheritdoc */
     public charAt(i: number): string {
         return String.fromCharCode(this.a[i]);
     }
 
-    /**
-     * @inheritdoc
-     */
+    /** @inheritdoc */
     public substring(start: number, end: number): MyString {
         const that = new SimpleMyString("");  // make a temporarily-empty object
         that.a = this.a.slice(start, end);    // ... and immediately replace its array
@@ -299,7 +266,6 @@ class SimpleMyString implements MyString {
     }
 }
 
-// 优化后的实现
 class FastMyString implements MyString {
 
     private a: Uint16Array;
@@ -315,26 +281,20 @@ class FastMyString implements MyString {
         this.end = this.a.length;
     }
 
-    /**
-     * @inheritdoc
-     */
+    /** @inheritdoc */
     public length(): number {
         return this.end - this.start;
     }
 
-    /**
-     * @inheritdoc
-     */
+    /** @inheritdoc */
     public charAt(i: number): string {
         return String.fromCharCode(this.a[this.start + i]);
     }
 
-    /**
-     * @inheritdoc
-     */
+    /** @inheritdoc */
     public substring(start: number, end: number): MyString {
         const that = new FastMyString(""); // make a temporarily-empty object
-        that.a = this.a;                   // ... and immediately replace its instance variables 
+        that.a = this.a;                   // ... and immediately replace its instance variables
         that.start = this.start + start;
         that.end = this.start + end;
         return that;
@@ -342,102 +302,97 @@ class FastMyString implements MyString {
 }
 ```
 
-（请注意，我们在 `length`、`charAt` 和 `substring` 的规范注释中使用了 `@inheritdoc` 标记。这表示这些方法实现了 MyString 接口中的对应规范，TypeDoc 将根据这些规范自动生成文档。）
-
-**客户端将如何使用这个抽象数据类型？** 以下是一个示例：
+如果客户端直接通过构造函数创建实例：
 
 ```ts
 const s: MyString = new FastMyString("good morning");
-console.log("第一个字符是：" + s.charAt(0));
+console.log("The first character is: " + s.charAt(0));
 ```
 
-遗憾的是，这种模式破坏了我们精心构建的抽象类型与具体实现之间的抽象屏障。客户端必须知晓具体实现类的名称。由于 TypeScript 接口不包含构造函数，客户端不得不直接调用具体类的构造函数。该构造函数的规范不会出现在接口定义中，因此无法在静态层面保证不同实现会提供相同的构造函数。
-
-为解决这个问题，我们可以通过工厂函数来实现创建操作：
+这就打破了我们辛辛苦苦建立的抽象屏障：由于接口不能包含构造函数，客户端不得不指名道姓地写出具体类 `FastMyString`，且接口无法在静态层面保证所有实现都提供相同的构造函数。解决办法是改用**工厂函数（factory function）**作为创建者：
 
 ```ts
-
 /**
- * @param s 输入字符串
- * @returns 返回表示字符序列的 MyString 实例
+ * @param s
+ * @returns MyString representing the sequence of characters in s
  */
 function makeMyString(s: string): MyString {
     return new FastMyString(s);
 }
-```
 
-客户端在不破坏抽象屏障的情况下使用 ADT
-
-```ts
 const s: MyString = makeMyString("good morning");
-console.log("第一个字符是：" + s.charAt(0));
+console.log("The first character is: " + s.charAt(0));
 ```
 
-完全隐藏实现是一种设计权衡——有时客户端需要根据特性差异选择不同的实现方案。
+当然，完全隐藏实现类是一种权衡——有时客户端确实需要根据性能特征显式挑选不同的实现类。例如在对大量短文本做频繁拼接或解析的场景里，调用方可能需要显式选用面向切片优化的 `FastMyString`（其内部 `substring` 只记录新的起止下标而不复制底层 `Uint16Array`，从而避免产生大量临时字符数组拷贝），而在对内存局部性或极简调试更敏感的模块里则可以选用 `SimpleMyString`。不管底层如何选择或替换，只要工厂函数和客户端变量都统一声明为 `MyString` 接口类型，就能在不改动调用逻辑的前提下自由切换实现；这同时意味着：客户端代码依然只依赖接口契约，而具体的性能调优决策则集中在创建对象的少数工厂位置，从而兼顾了抽象隔离与运行效率——这正是面向接口编程在大型系统演进中最核心的工程收益。更进一步来看，接口还允许在同一个程序运行期混用不同实现的对象（例如一个 `SimpleMyString` 与一个 `FastMyString` 同时存入同一个 `Array<MyString>` 数组中），调用方只需统一针对接口方法编程而完全无感底层差异；而对于所有只面向 `MyString` 接口编写的单元测试套件来说，同一组测试用例无需改动一行代码就可以同时验证 `SimpleMyString` 和 `FastMyString` 两个截然不同的底层实现是否都忠实履行了接口契约。
 
-## 为什么要用接口？
+::: example 阅读练习：Code review（审查 `FastMyString`）
+逐一判断针对上面 `FastMyString` 代码的五条代码审查意见是否有道理：
 
-接口之所以常用，是因为它：
+1. **应当编写抽象函数（AF）文档注释**：**True**。未说明如何用 `a`、`start`、`end` 解释出字符序列。
+2. **应当编写表示不变式（RI）文档注释**：**True**。未写明 `0 <= start <= end <= a.length` 等合法范围约束。
+3. **rep 字段应当声明为 `readonly` 防止被重新赋值**：**True**。`FastMyString` 是不可变 ADT，将字段标为 `readonly` 能静态防止误修改（为配合 `readonly`，可改为通过带默认/可选参数的构造函数或内部辅助方法初始化 `that`，避免构造空对象后再重新赋值字段）。
+4. **`charAt` 的规格暴露了 rep 中存储着单个字符，不应该这样写**：**False**。`charAt` 谈论的是抽象字符串中第 `i` 个位置的字符，完全没有提及底层 `Uint16Array` 表示。
+5. **`charAt` 实现在 `i` 大于字符串长度时应该表现得更友好**：**False**。`MyString.charAt` 的规格明确将 `0 <= i < length` 列为前置条件，不保证越界调用时的行为。
+:::
 
-- 作为编译器和开发者的文档；接口不仅帮助编译器检测 ADT 实现中的错误，也帮助人类读者理解代码。接口相比实现代码更易读、更聚焦于“它做什么”而不是“它怎么做”
-- 支持替换式优化；不同的 ADT 实现方式，其方法性能可能差别巨大。不同的应用可能更适合不同实现，但我们希望应用层代码保持表示独立性
-- 支持“未完全确定”的规格
-- 支持多重视角
-- 支持不同可靠性的实现，有时我们为同一个接口编写多个实现，是出于“可靠性分层”的考虑。
+## 为什么要用接口
 
-## 继承
+即使并非每个类都必须配套接口，在真实工程中引入接口通常出于以下五项充分理由：
 
-实现接口是使一个类型成为另一个类型的子类型（subtype）的一种方法。另一种技术你可能已经见过，那就是继承（subclassing）。继承指的是：定义一个类作为另一个类的扩展（或子类），这样做有以下效果：
+1. **同时面向编译器与人类读者的文档**：接口既帮编译器捕捉签名漏实现错误，也让人类读者直接聚焦“做什么”而不被私有字段与方法体干扰；
+2. **支持按性能权衡替换实现**：不同场景需要不同复杂度权衡，面向接口编程允许通过局部改动无缝替换底层数据结构；
+3. **支持欠定规格下的多样化实现**：例如有限集合的接口不规定迭代顺序，允许某些实现内部保持有序以加速有序导出，而另一些实现用哈希追求 $O(1)$ 查询；
+4. **同一个类的多重视角**：一个类可以 `implements` 多个接口（如下拉列表 UI 控件既实现 `Widget` 接口又实现 `List` 接口）；
+5. **不同可信度/复杂度的实现分层**：可以先保留一份简单、极易验证正确的参考实现，再按风险需求选用更复杂的高性能实现。
 
-- 子类**自动继承**其父类的实例方法，包括这些方法的实现（方法体）
-- 子类**可以重写**任何继承的方法实现，用自己的方法体替换它
-- 子类**同时继承**父类的私有表示（private rep，也就是内部字段）
-- 子类还可以**添加新的实例方法和表示字段**来满足自己的需要
+::: example 阅读练习：Interface + implementation 1–6（拆分 `Rational` 为接口与实现类）
+假设原本有一个有理数类 `class Rational`，现在拆分为 `interface Rational` 和实现类 `class IntFraction implements Rational`。判断下面 6 个代码片段在 ADT 中的角色，以及拆分后应当放在哪里：
 
-上面列表中**加粗**的部分，展示了继承与实现接口的不同之处。接口本身既没有方法体，也没有内部表示（rep），因此当你实现一个接口时，不可能从它那里继承实现或内部字段。
+1. `private readonly numerator: number; private readonly denominator: number;`
+   - **角色**：**rep（内部表示）**；**放置位置**：**仅实现类 `IntFraction`**。
+2. `//   denominator > 0` 与 `//   numerator and denominator are relatively prime`
+   - **角色**：**rep invariant（表示不变式）**；**放置位置**：**仅实现类 `IntFraction`**。
+3. `//   AF(numerator, denominator) = numerator / denominator`
+   - **角色**：**abstraction function（抽象函数）**；**放置位置**：**仅实现类 `IntFraction`**。
+4. `/** @param that another Rational @returns a Rational equal to (this / that) */`
+   - **角色**：**specification（规格）**（描述一个 **producer** 操作）；**放置位置**：**接口 `Rational`**（实现类可使用 `@inheritdoc` 继承该规格）。
+5. `isZero(): boolean`
+   - **角色**：**observer（观察者）**、**specification（规格签名）**；**放置位置**：**接口与实现类两者都有（both）**（接口声明签名，实现类声明公开方法头并附带方法体）。
+6. `return this.numerator === 0;`
+   - **角色**：**observer（观察者方法体的实现）**；**放置位置**：**仅实现类 `IntFraction`**。
+:::
 
-继承是面向对象编程语言中非常常见的特性。你可能已经在 Python 中见过类似写法：
+## 继承（Subclassing）
 
-```ts
-class SpottedTurtle(Turtle):
-    ...
-```
+实现接口是构建子类型的一种途径；另一种你或许在 Python 中见过（`class SpottedTurtle(Turtle): ...`）的技术叫做**继承/子类化（subclassing）**。在 TypeScript 中写作 `class SpottedTurtle extends Turtle { ... }`，它意味着子类会：
 
-这表示定义了一个 `SpottedTurtle` 类，作为 `Turtle` 的子类。TypeScript 提供了相同的机制：
+- 自动继承父类的所有实例方法**及方法体**；
+- 可以**重写（override）**继承来的方法体；
+- **同时继承父类的私有内部表示（rep）**；
+- 可以添加新的实例方法和表示字段。
 
-```ts
-class SpottedTurtle extends Turtle { ... }
-```
+与 `implements` 接口一样，继承 `extends` 也蕴含子类型关系：子类规格必须至少与父类一样强。然而，由于子类同时继承了父类的内部表示，多年 API 设计实践揭示了继承的严重隐患（详见 [6.005 关于 subclassing 的讨论](http://web.mit.edu/6.005/www/fa14/classes/14-inheritance/#subclassing)）：
 
-就像实现接口一样，继承也意味着子类型关系。如果 `SpottedTurtle` 是 `Turtle` 的子类，那么它必须至少具备与 `Turtle` 一样强的规范（spec），因为 TypeScript 允许在任何需要 `Turtle` 的地方使用 `SpottedTurtle`。
+- **表示暴露**：父类与所有子类共享内部表示；
+- **表示依赖**：父类与子类实现相互耦合；
+- **不变式破坏**：父类与子类可能无意间破坏对方依赖的 rep 不变式。
 
-但与实现接口不同的是，**子类不仅继承父类的规范，还继承父类的内部表示（rep）**——即内部字段和实现逻辑。乍一看，这似乎是好事：重用实现可以让代码更加 DRY（Don’t Repeat Yourself，不重复），并更易于修改。
-
-然而，API 设计者的多年经验揭示了这样做的风险。继承父类的内部表示会导致：
-
-- 表示暴露：父类与所有子类共享内部状态；
-- 表示依赖：父类和子类相互依赖彼此的实现；
-- 表示不变式破坏：父类和子类可能无意间破坏彼此的状态约束。
-
-因此，如果要让继承变得安全且易于维护，父类必须提供两个契约：
- 一个是对外部使用者的接口契约，另一个是对子类的继承契约。
- 而使用接口时，这些问题根本不会出现。
+要让继承安全且可维护，父类必须同时维护两份契约——一份给外部客户端，另一份给子类继承者。使用接口则完全不存在这些问题。
 
 ### 方法重写与动态派发
 
-虽然接口比继承更安全，但在 TypeScript 中我们仍然无法完全避开继承。每个 TypeScript 类都自动继承自 `Object`，并且自动拥有 `Object` 的方法（比如 `toString()`）。我们经常需要重写（override）这些继承的方法，使类的行为符合预期。
-
-例如，默认的 `Object.toString()` 输出并不利于调试：
+尽管工程上应尽量避免自己设计类继承体系，但在 TypeScript 中我们依然离不开一个基本事实：**每个类都隐式继承自 `Object`**，从而自动继承了 `toString()` 等方法。默认的 `Object.toString()` 对调试毫无帮助：
 
 ```ts
 const fms: FastMyString = new FastMyString("hello");
-fms.toString(); // "[object Object]" —— 没用！
+fms.toString(); // "[object Object]"
 ```
 
-现在我们重写它
+重写 `toString()` 后：
 
 ```ts
-class FastMyString {
+class FastMyString implements MyString {
     ...
     public toString(): string {
         let s = "";
@@ -447,46 +402,65 @@ class FastMyString {
         return s;
     }
 }
-
 ```
 
-假设我们把它存在一个父类型
+`fms.toString()` 会返回 `"hello"`。现在考虑把对象存进父类型变量 `obj: Object`：
 
-```ts
-const obj: Object = new FastMyString("hello")
-obj.toString() // ?
-```
-
-此时似乎有歧义：`Object` 也有自己的 `toString()` 实现。到底调用哪一个？是 `"[object Object]"` 还是 `"hello"`？
-
-**动态派发（dynamic dispatch）**规则告诉我们：在运行时，调用的方法取决于对象的实际类型（dynamic type），而不是变量的静态类型（static type）。
-
-### 静态检查依赖于静态类型
-
-既然变量的静态类型和对象的动态类型可以不同，我们再来看静态检查会发生什么：
+![快照图：变量 fms（静态类型 FastMyString）与变量 obj（静态类型 Object）均指向同一个 FastMyString("hello") 对象](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6102-lec8-snap-dynamic-dispatch.svg)
 
 ```ts
 const obj: Object = new FastMyString("hello");
-obj.charAt(0);  // ?
+obj.toString(); // 返回什么？
 ```
 
-运行时 `obj` 确实指向一个具有 `charAt` 方法的对象（`FastMyString`）。 但 `Object` 类型本身没有定义 `charAt` 方法。
- 因此，TypeScript 编译器会认为这是一个静态类型错误，拒绝编译。因为 TypeScript 的静态类型检查必须保证：无论对象在运行时是什么类型，编译时允许的每个方法调用在运行时都必须存在。你不能用父类类型的变量（如 Object）调用只有子类才有的方法（如 FastMyString.charAt）
+表面上看有歧义：`Object` 自己也有 `toString()`，究竟调哪个？**动态派发（dynamic dispatch）**规则给出了明确答案——**运行时调用的方法实现取决于对象实际的动态类型，而不是引用的静态类型**。因为 `obj` 在运行时指向 `FastMyString` 实例，所以 `obj.toString()` 依然调用 `FastMyString` 的实现并返回 `"hello"`。
+
+### 静态检查依赖静态类型
+
+反过来，如果调用一个 `Object` 上不存在的方法：
+
+```ts
+const obj: Object = new FastMyString("hello");
+obj.charAt(0); // 静态错误！
+```
+
+尽管运行时 `obj` 指向的对象确实有 `charAt`，但由于 `obj` 的**静态类型**是 `Object`（它完全可能在运行时指向 `Set` 或 `Date`），TypeScript 编译器会拒绝编译 `obj.charAt(0)`。静态类型检查必须保证：任何通过编译的方法调用，在运行时对所有可能的动态类型都一定存在。
+
+::: example 阅读练习：静态类型、动态派发与类型赋值
+
+1. **Static vs. dynamic types**：
+   ```ts
+   let arr: ReadonlyArray<string> = ["abc"];
+   let obj: Object = arr;
+   ```
+   - `arr` 的静态类型：`ReadonlyArray<string>`；动态类型：`Array<string>`。
+   - `obj` 的静态类型：`Object`；动态类型：`Array<string>`。
+
+2. **Static typing vs. dynamic dispatch**：
+   在上述代码后分别接下列 4 个表达式，结果如何？
+   - `arr.toString()` → **returns `"abc"`**（`Array.toString()` 将单个元素转为 `"abc"`）。
+   - `obj.toString()` → **returns `"abc"`**（`Object` 声明了 `toString()`，通过静态检查；运行时动态派发到 `Array.toString()`）。
+   - `arr.length` → **returns `1`**（`ReadonlyArray` 声明了 `length`）。
+   - `obj.length` → **static error – won't compile**（`Object` 类型上不存在 `length` 属性）。
+
+3. **Assignment**：
+   在同样声明（`let arr: ReadonlyArray<string> = ["abc"]; let obj: Object = arr;`）后分别执行：
+   - `arr = obj;` → **static error – won't compile**（`Object` 不是 `ReadonlyArray<string>` 的子类型）。
+   - `arr = obj as ReadonlyArray<string>;` → **legal but no effect – arr and obj are aliases**（`as` 类型断言通过编译，且运行时 `obj` 确实指向该数组，赋值后两者依然指向同一对象）。
+   - `obj = "abc";` → **obj now points to a string object**（`string` 是 `Object` 的子类型）。
+   - `arr = "abc";` → **static error – won't compile**（`string` 虽然是 `ArrayLike<string>`，但不包含 `ReadonlyArray<string>` 的 `map`、`slice` 等方法）。
+:::
 
 ## 泛型
 
-TypeScript 以及其他现代静态类型语言的一个有用特性是泛型类型（generic type）： 它是一种在定义时使用占位类型，而在稍后具体化的类型。Set 类就是一个很好的例子。与其分别为 `Set<string>`、`Set<number>` 等编写不同的规范与实现，我们可以只设计一个通用接口 `Set<T>`，它代表了一整个“set ADT”的家族。
-
-按照惯例，类型参数（type parameters）首字母大写，就像接口和类的名字一样。
+**泛型类型（generic type）**指规格中使用了占位类型参数、由客户端在后续使用时填入具体类型的参数化类型。以集合为例，我们不必分别为 `Set<string>`、`Set<number>` 编写重复代码，只需定义一套泛型接口 `MySet<Element>`（按惯例，类型参数首字母大写，也可命名为 `T` 或更具描述性的 `Element`）：
 
 ```ts
 /**
  * A mutable set.
- * @typeParam Element type of elements in the set
+ * @template Element type of elements in the set
  */
 interface MySet<Element> {
-
-    // example observer operations
 
     /**
      * Get size of the set.
@@ -501,8 +475,6 @@ interface MySet<Element> {
      */
     has(e: Element): boolean;
 
-    // example mutator operations
-
     /**
      * Modifies this set by adding e to the set.
      * @param e element to add
@@ -515,252 +487,249 @@ interface MySet<Element> {
      * @param e element to remove
      */
     delete(e: Element): void;
-
 }
 ```
 
-请注意：这些规范（specs）基于集合的抽象概念，而非具体实现。
- 它们不能提及特定实现的内部字段等细节，应该适用于任何有效的 `MySet` 抽象数据类型实现。
-
-我们还需要一个创建操作，这个 `makeMySet` 操作通过工厂函数实现。
+注意规格完全用抽象集合语义编写，不涉及任何具体实现细节。对应的创建者操作可以用泛型工厂函数实现：
 
 ```ts
-// 创建函数示例
 /**
- * 创建一个空集合。
- * @typeParam Element 集合中元素的类型
- * @returns 一个新的集合实例，初始为空
+ * Make an empty set.
+ * @template Element type of elements in the set
+ * @returns a new set instance, initially empty
  */
 function makeMySet<Element>(): MySet<Element> { ... }
 ```
 
-注意：TypeScript 语法要求在函数声明中显式定义泛型参数，因此 `makeMySet` 需要在参数列表前写 `<Element>`，即：
+调用时如 `const strings: MySet<string> = makeMySet();`，TypeScript 会自动推断 `Element` 为 `string`。语法上，独立函数需要在函数名后显式声明 `<Element>`，而接口内部的方法无需重复声明，因为外层 `interface MySet<Element>` 已经引入了该类型参数。
 
-```ts
-function makeMySet<Element>()
-```
-
-而接口中的实例方法不需要再重复 `<...>` 声明，因为类型参数已经由外层接口 `interface MySet<Element>` 声明过了。
-
-泛型不仅可以用于 ADT，本身也很有用。例如，我们之前讨论过 null 合并运算符（nullish coalescing operator），它常用于断言某个值不是 `undefined`。若想将此逻辑封装成一个辅助函数，可以使用泛型：
+泛型同样适用于普通辅助函数。例如将 [Lec 4](./lec4.md) 中的空值合并断言封装成泛型函数 `assertDefined`：
 
 ```ts
 /**
- * 断言一个值不是 undefined。
- * @typeParam T 要收窄的类型
- * @param val 可能为 undefined 的值
- * @param message 出错时要显示的信息
- * @returns 已定义的值
- * @throws 如果值是 undefined，则抛出错误
+ * Assert that a value isn't undefined
+ * @template T type to be narrowed
+ * @param val value that may be undefined
+ * @param message information to display if error is thrown
+ * @returns the defined value
+ * @throws error if the value is undefined
  */
 function assertDefined<T>(val: T | undefined, message?: string): T {
-  return val ?? assert.fail(message);
+    return val ?? assert.fail(message);
 }
 
 const temperatures = [99.4, 95.2, 100];
-const firstTemp: number = assertDefined(temperatures[0]);
+const firstTemp: number = assertDefined(temperatures[0]); // temperatures[0] 类型为 number | undefined
 ```
 
-### 实现泛型接口
+### 实现泛型接口的两种方式
 
-假设我们要实现上面的 `MySet<Element>` 接口。
- 可以有两种方式：
+1. **泛型接口 + 非泛型实现**：用具体类型替换 `Element`。例如只表示数字 `0..9` 集合的 `DigitSet`：
+   ```ts
+   /** represents a mutable set drawn from the digits {0...9} */
+   class DigitSet implements MySet<number> {
+       private readonly digitInSet: Array<boolean> = [
+           false, false, false, false, false,
+           false, false, false, false, false
+       ];
+       public has(e: number): boolean {
+           this.checkRep();
+           return this.digitInSet[e];
+       }
+       public add(e: number): void {
+           this.digitInSet[e] = true;
+           this.checkRep();
+       }
+       ...
+   }
+   ```
+   显然，这种基于布尔数组下标的表示无法直接推广到 `MySet<string>`。
+2. **泛型接口 + 泛型实现**：实现类本身继续保留类型参数：
+   ```ts
+   class HashSet<Element> implements MySet<Element> {
+       ...
+   }
+   ```
+   在 `HashSet` 内部代码对 `Element` 的具体类型一无所知，只能依赖泛型约束或通用于所有类型的基本操作。
 
-1. 非泛型实现（fixed type）：在实现时用具体类型替换 `Element`。
-2. 泛型实现（generic implementation）：实现本身依然保持泛型，占位符不替换。
+::: example 阅读练习：泛型实现、子类型规格调整与隐藏实现类
 
-方式一：泛型接口 + 非泛型实现。 我们来为特定类型实现`MySet<Element>`
+1. **Implementing generics（诊断三段泛型代码）**：
+   - 代码 1：`class IntSet implements MySet<number> { public has(e: Element): boolean { ... } }`
+     - **答案**：**第 2 行报错——`Element` 未定义（`error on line 2 – Element is not defined`）**。`IntSet` 已将 `MySet` 实例化为 `MySet<number>`，`has` 的参数应为 `e: number`。
+   - 代码 2：`interface GrowingSet<Z> extends MySet<Element> { has(z: Z): boolean; }`
+     - **答案**：**第 1 行报错——`MySet<Element>` 应当为 `MySet<Z>`（`error on line 1 – MySet<Element> should be MySet<Z>`）**。`GrowingSet` 的类型参数名是 `Z`，`Element` 未声明；改为 `MySet<Z>` 后第 1 行与第 2 行一致。
+   - 代码 3：`class OrderedSet<Element> implements MySet<Element> { public has(e: Element): boolean { ... } }`
+     - **答案**：**无错误（`no error`）**。这是标准的泛型类实现泛型接口写法。
 
-```ts
-class DigitSet implements MySet<number>
-```
+2. **Changing the spec（`SimpleSet.pick()` 能否加强接口规格）**：
+   已知 `MySet<Element>` 有欠定操作：
+   ```ts
+   /**
+    * Picks an element from the set.
+    * @returns an element in the set
+    * @throws NoSuchElementError if set is empty
+    */
+   pick(): Element;
+   ```
+   `SimpleSet<Element> implements MySet<Element>` 内部使用 `private readonly elementList: Array<Element> = [];`，并希望改写 `SimpleSet.pick()` 的规格：
+   - **新规格与 `MySet.pick()` 的强弱关系可以是**：**stronger than `MySet.pick()`** 或 **the same as `MySet.pick()`**（子类型规格必须至少与父类型一样强）。
+   - **哪些 `@returns` 子句适合写入 `SimpleSet.pick()` 的规格？（多选）**
+     - `@returns the element at the end of elementList` ❌（暴露了私有字段 `elementList`！）
+     - `@returns the element at the end of the set` ❌（数学集合没有“末尾”概念！）
+     - `@returns the element most recently added but not yet removed` ✅（用抽象行为历史加强后置条件，合法！）
+     - `@returns the smallest element in the set` ❌（任意泛型 `Element` 不一定有大小序！）
+     - `@returns an element in the set` ✅（与父接口保持相同后置条件，合法！）
+   - **哪些 `@throws` 子句适合写入 `SimpleSet.pick()` 的规格？（多选）**
+     - `@throws TypeError if the set is empty` ❌（抛出了与 `NoSuchElementError` 不兼容的异常类型）。
+     - `@throws NoSuchElementError if the set is empty` ✅（保持不变）。
+     - `@throws SetIsEmptyError if the set is empty`（其中 `SetIsEmptyError` 是 `NoSuchElementError` 的子类型）✅（更强的异常保证：任何 `SetIsEmptyError` 都是 `NoSuchElementError`）。
 
-在这个实现中，接口中所有提到的 `Element` 都被替换为 `number`。但这种表示显然不适合任意类型的集合。 例如，它无法直接表示 `MySet<string>`，除非我们重新定义表示不变式和抽象函数。
-
-方式二： 泛型接口 + 泛型实现
-
-```ts
-interface MySet<Element> { ... }
-
-class HashSet<Element> implements MySet<Element> {
-    // ...
-}
-```
-
-在这种实现中，`HashSet` 的代码对类型参数 `Element` 一无所知——
-客户端在使用时才指定具体类型。
+3. **Hiding the implementation class（隐藏实现类 `SimpleSet` 的 `emptySet` 创建者）**：
+   - **如何声明 `emptySet` 操作？**
+     - **答案**：在 `MySet` 接口**外部**声明泛型工厂函数 **`function emptySet<Element>(): MySet<Element>`**（接口不能包含构造函数或静态方法）。
+   - **其函数体应当如何实现？**
+     - **答案**：**`return new SimpleSet<Element>();`**（不能 `new MySet()`，也不能用 `return this` 或硬编码 `SimpleSet<string>`）。
+:::
 
 ## 枚举
 
-有时候，一个 ADT 包含一组小而有限、不可变的值，例如：
-
-- 一年中的月份：January、February、…
-- 一周中的天数：Monday、Tuesday、…
-- 罗盘方向：north、south、east、west
-- 绘图中的线端样式：butt、round、square
-
-这种类型可以作为更复杂类型的一部分（例如 DateTime 或 Latitude），也可以作为某个方法的参数，用来改变该方法的行为（例如 drawLine）。
-
-当这组值是有限且固定的，就很自然地将这些值定义为具名常量，称为**枚举（enumeration）**。
- TypeScript 提供了 `enum` 关键字来方便地定义这种类型：
+当一个 ADT 只包含**一组小而有限的不可变值**时——例如月份、星期几、罗盘方向或[线条端点样式](https://www.w3.org/TR/svg-strokes/#LineCaps)（`butt`、`round`、`square`）——最自然的做法是将全部取值定义为具名常量，即[**枚举（enumeration）**](https://www.typescriptlang.org/docs/handbook/enums.html)：
 
 ```ts
-enum Month { JANUARY, FEBRUARY, MARCH, ..., DECEMBER };
+enum Month { JANUARY, FEBRUARY, MARCH, ..., DECEMBER }
+const thisMonth = Month.MARCH;
 ```
 
-这个枚举定义了一个新的类型名 `Month`（就像 `class` 和 `interface` 一样定义新类型名），同时也定义了一组具名值。这些值我们通常用**全大写**来书写，因为它们相当于**公共的静态只读常量**。
-
-在这种意义上，使用枚举感觉就像使用原始数值常量。 TypeScript 甚至允许在 `switch` 语句中使用枚举（而 `switch` 原本只允许原始数字类型、其包装类型，或字符串类型，而不能使用其他对象）：
+`enum` 像 `class` 和 `interface` 一样定义一个新的类型名 `Month`，并定义一组等效于 `public static readonly` 的全大写常量值。枚举值可直接用 `===` 比较或放进 `switch` 语句：
 
 ```ts
+if (day === Day.SATURDAY || day === Day.SUNDAY) {
+    console.log("It's the weekend");
+}
+
 switch (direction) {
-  case Direction.NORTH: return "polar bears";
-  case Direction.SOUTH: return "penguins";
-  case Direction.EAST:  return "elephants";
-  case Direction.WEST:  return "llamas";
+    case Direction.NORTH: return "polar bears";
+    case Direction.SOUTH: return "penguins";
+    case Direction.EAST:  return "elephants";
+    case Direction.WEST:  return "llamas";
 }
 ```
 
-TypeScript 实际上提供了**两种枚举类型**：
-
-- 数值枚举（numeric enum）：底层表示是数字；
-- 字符串枚举（string enum）：底层表示是字符串。
-
-默认情况下是数值枚举，所以上面的 `Month` 示例使用数字来表示每个月，并从 0 开始自动递增：
-
-- `JANUARY` → 0
-- `FEBRUARY` → 1
-- 以此类推。
-
-如果希望使用字符串枚举，只需为每个成员初始化一个唯一的字符串值：
+相比直接用魔数或普通字符串，枚举拥有更强的静态类型检查：
 
 ```ts
-enum Direction {
-  NORTH = "north",
-  SOUTH = "south",
-  EAST = "east",
-  WEST = "west"
-}
+const firstMonth: Month = Day.MONDAY; // 静态错误：MONDAY 的类型是 Day，不是 Month
 ```
 
-## Getter 和 Setter
+TypeScript 提供两种枚举：
+- **[数值枚举（numeric enum）](https://www.typescriptlang.org/docs/handbook/enums.html#numeric-enums)**（默认）：底层 rep 为数字，从 `0` 开始递增（`JANUARY` 为 `0`，`FEBRUARY` 为 `1`，依此类推）；
+- **[字符串枚举（string enum）](https://www.typescriptlang.org/docs/handbook/enums.html#string-enums)**：为每个成员显式初始化不同的字符串：
+  ```ts
+  enum Direction {
+      NORTH = "north",
+      SOUTH = "south",
+      EAST = "east",
+      WEST = "west"
+  }
+  ```
+  虽然底层 rep 属于实现细节，但它会影响自动生成的 `toString()` 输出：打印 `Month.FEBRUARY` 得到 `1`，而打印 `Direction.EAST` 得到 `"east"`，因此字符串枚举在调试时往往更直观。
 
-我们经常会有一些观察者操作（observer operation），它们不需要参数，比如下面这个 `MyString` 接口中的例子：
+::: example 阅读练习：枚举安全性与枚举中的表示暴露
+
+1. **Semesters（对比三种表示学期的方法）**：
+   比较①直接传字符串字面量 `"Fall"`、②传 `const FALL = "Fall"`（参数类型仍为 `string`）、③使用 `enum Semester { IAP, SPRING, SUMMER, FALL }`（参数类型为 `Semester`）：
+   - 字符串字面量无法快速失败，拼错成 `"FAll"` 不会触发静态错误 → **True**。
+   - 命名字符串常量不安全，因为 `FALL = "Spring"` 可以重新赋值 → **False**（`const` 禁止重新赋值）。
+   - 命名字符串常量无法快速失败，因为调用方仍可直接传入 `"Autumn"` 而无静态错误 → **True**（参数类型仍是 `string`）。
+   - 枚举不安全，因为客户端可用 `new Semester("Autumn")` 造出新学期 → **False**（`enum` 无法用 `new` 实例化）。
+   - 枚举不安全，因为客户端可传入另一个枚举 `Month.JANUARY` 而无静态错误 → **False**（不同枚举类型互不兼容，会报静态错误）。
+
+2. **Rep exposure in enums（警惕 TypeScript 枚举的隐式 rep 泄露）**：
+   - `function isStartOfYear(month: Month): boolean { return month === 0; }`
+     - **编译与暴露判定**：**TypeScript 允许且不报错（allowed with no error）**，但**利用了表示暴露（exploits rep exposure）**——硬编码依赖 `Month.JANUARY` 的底层数字表示是 `0`。
+   - `let x: number = Month.JANUARY + 1;`
+     - **编译与暴露判定**：**TypeScript 允许且不报错（allowed with no error）**，但**利用了表示暴露（exploits rep exposure）**——把枚举值当数字做算术运算，一旦改用字符串枚举就会失效。
+   - `let s: number = Direction.NORTH.length;`
+     - **编译与暴露判定**：**TypeScript 允许且不报错（allowed with no error）**，但**利用了表示暴露（exploits rep exposure）**——直接把字符串枚举当成 `string` 访问 `.length`，依赖了底层表示。
+:::
+
+## Getter 与 Setter
+
+无参观察者操作（如 `length(): number`）有时在语法上写成属性访问（如 `Array.length`、`Set.size`）会更符合习惯：
 
 ```ts
 interface MyString {
     /**
-     * @returns 返回该字符串中的字符数
-     */
-    length(): number;
-
-    // ...
-}
-```
-
-但如果我们希望在语法上把这个观察者操作表示成一个实例变量呢？这样，客户端就可以像使用 `Set.size` 或 `Array.length` 那样，省略括号，直接写 `s.length`，而不是 `s.length()`。要在接口中声明这样的“观察者属性”其实很简单：
-
-```ts
-interface MyString {
-    /**
-     * 字符串中的字符数
+     * the number of characters in this string
      */
     readonly length: number;
-
-    // ...
+    ...
 }
 ```
 
-注意这里的 **`readonly`** 关键字——我们不希望客户端通过给这个属性赋值来“修改字符串的长度”。
+注意必须加上 `readonly`，防止客户端直接给 `s.length` 赋值。你可能会担心：这会不会强迫实现类必须拥有一个公开的 `length` 实例字段，从而破坏表示独立性？
 
-但是，这样做会不会牺牲表示无关性？换句话说，会不会迫使我们在 `MyString` 的实现中必须有一个公开的实例变量 `length`？
-
-在支持 getter 方法的语言（比如 TypeScript）中，答案是不会。我们可以用关键字 `get` 来定义一个 getter 方法，这个方法会在客户端读取该属性时被自动调用：
+在支持[**getter 与 setter**](https://www.typescriptlang.org/docs/handbook/2/classes.html#getters--setters) 的 TypeScript 中完全不会！借助 `get` 关键字，一个实现类可以动态计算，而另一个实现类可以直接存为字段，客户端代码完全无感知：
 
 ```ts
 class FastMyString implements MyString {
-
     public get length(): number {
         return this.end - this.start;
     }
-
-    // ... 
+    ...
 }
-```
 
-而另一种实现则可以选择直接用实例变量来表示 `length`：
-
-```ts
 class SimpleMyString implements MyString {
-
-    public readonly length;
-
-    // ...
+    public readonly length: number;
+    ...
 }
 ```
 
-关键在于：无论 `FastMyString` 还是 `SimpleMyString`，都可以自由决定这个观察者是通过一个 getter 函数实现的，还是通过一个实例变量实现的，而客户端的代码完全不受影响。对客户端来说，`length` 只是一个“看起来像实例变量”的属性。
+对于允许看起来可重新赋值的可变属性，则可以成对定义 `get`（观察者）与 `set`（修改者），由 `setter` 在赋值时维持其他字段一致性并在输入非法时抛出异常。
 
-如果某个公有实例变量希望看起来是可重新赋值的，
- 那么我们可以同时定义一个 getter 方法（观察者） 和一个 setter 方法（修改者）。
+## 非面向对象语言中的 ADT
 
-`setter` 方法可以执行一切必要的操作，以确保重新赋值后对象的内部表示仍然保持一致，甚至可以在客户端赋了不合法的值时**抛出异常**。
-
-## 非 OPP 语言的 ADT
-
-定义 ADT 的另一种方式是：把它看作是一组可以全局访问的函数，这些函数操作一个不透明的数据类型。这种模式在 TypeScript、Python 等面向对象语言（OOP）中很少见，但在像 C 这样的早期编程语言中却很常见。
-
-下面是一个 C 语言中文件 I/O 的例子：
+定义 ADT 还有一种方式：一组作用于不透明数据类型的**全局函数**。这在 C 等非面向对象语言中非常典型，例如 C 标准库的文件 I/O：
 
 ```c
-FILE* f = fopen("out.txt", "w"); // 打开一个文件用于写入
-fputs("hello", f);               // 向文件写入内容
-fclose(f);                       // 关闭文件
+FILE* f = fopen("out.txt", "w"); // open a file for writing
+fputs("hello", f);               // write to the file
+fclose(f);                       // close the file
 ```
 
-在这段代码中，抽象数据类型是 **`FILE`**，表示一个打开的文件。函数 **`fopen`**、**`fputs`** 和 **`fclose`** 是该类型的操作（operations），它们以 `FILE` 作为参数或返回值。（奇怪的是，`fputs` 把文件作为第二个参数。）
+这里的 ADT 是不透明类型 `FILE`，`fopen`、`fputs` 和 `fclose` 是它的操作。尽管 C 没有类、方法和 `private` 访问控制，它依然实现了表示独立性：客户端只能通过这组函数操纵 `FILE*`，无法直接依赖其内部结构体布局。可见，**数据抽象是一种超越具体编程语言特性的通用设计模式**。
 
-由于 C 不是面向对象语言，因此没有类（class）、方法（method）、字段（field），甚至没有 `private` 这样的访问控制机制。
- 但它仍然实现了表示无关性。
+## TypeScript 中的 ADT 完整工具箱
 
-客户端无法查看 `FILE` 的内部结构； 使用文件的唯一方式就是通过该类型提供的函数来操作它。
+至此我们补齐了在 TypeScript 中表达 ADT 各个概念的完整工具箱：
 
-这个故事告诉我们， ADT 的概念不依赖于特定语言特性，数据抽象是强大的设计模式，在软件工程中无处不在。
+| ADT 概念 | TypeScript 中的实现方式 | 示例 |
+| --- | --- | --- |
+| 抽象数据类型 | 类（Class） | [`Date`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Date) |
+| | 接口 + 实现类（Interface + class(es)） | [`ArrayLike`](https://typhonjs-typedoc.github.io/ts-lib-docs/2023/esm/interfaces/ArrayLike.html) 与 [`Array`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array) |
+| | 枚举（Enum） | [`PenColor`](https://web.mit.edu/6.102/www/sp26/psets/ps0/doc/enums/turtle.PenColor.html) |
+| 创建者操作 | 构造函数（Constructor） | [`Array()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/Array) |
+| | 静态/工厂方法（Static/factory method） | [`Array.of()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/of) |
+| | 常量（Constant） | [`Number.POSITIVE_INFINITY`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/POSITIVE_INFINITY) |
+| 观察者操作 | 实例方法（Instance method） | [`String.charAt()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/charAt) |
+| | 静态方法（Static method） | [`Object.entries()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/entries) |
+| | Getter | [`Map.size`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map/size) |
+| 生成者操作 | 实例方法（Instance method） | [`String.trim()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/Trim) |
+| | 静态方法（Static method） | [`Math.floor()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Math/floor) |
+| 修改者操作 | 实例方法（Instance method） | [`Array.push()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/push) |
+| | 静态方法（Static method） | [`Object.assign()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/assign) |
+| | Setter | 负责维持不变式的属性赋值器 |
+| 内部表示 | `private` 字段 | 类内部私有状态 |
 
-## TypeScript 的 ADT
+## 接口、枚举与软件质量目标
 
-我们现在已经完成了 TypeScript 工具箱中关于 ADT 的概念总结，本次阅读的新概念在下面用黄色标出。
+TypeScript 接口将“ADT 由其操作定义”形式化，枚举则把小规模有限不可变值集封装为静态可检的具名类型。它们共同支撑了软件的三大目标：
 
-| ADT 概念     | 在 TypeScript 中的实现方式 | 示例                     |
-| ------------ | -------------------------- | ------------------------ |
-| 抽象数据类型 | 类                         | Date                     |
-|              | 接口 + 类                  | ArrayLike 和 Array       |
-|              | 枚举                       | PenColor                 |
-| 创建者操作   | 构造函数                   | Array()                  |
-|              | 静态工厂方法               | Array.of()               |
-| 常量         |                            | Number.POSITIVE_INFINITY |
-| 观察者操作   | 实例方法                   | String.charAt()          |
-|              | 静态方法                   | Object.entries()         |
-|              | Getter                     | Map.size                 |
-| 生成者操作   | 实例方法                   | String.trim()            |
-|              | 静态方法                   | Math.floor()             |
-| 修改者操作   | 实例方法                   | Array.push()             |
-|              | 静态方法                   | Object.assign()          |
-|              | Setter                     |                          |
-| 表示         | 私有字段                   |                          |
-
-## 接口与子类型如何支撑软件质量
-
-TypeScript 接口帮助我们将抽象数据类型的概念形式化，把它定义为一组必须被类型支持的操作。
-
-这能让我们的代码更具以下特点：
-
-- 避免错误。 ADT 由其操作定义，接口正好实现了这一点。 当客户端使用接口类型时，静态检查确保只能使用接口中定义的方法。 如果实现类暴露了其他方法，或者更糟的是，显示了内部表示，客户端也无法意外访问或依赖它们。 当一个数据类型有多个实现时，接口可以提供方法签名的静态检查。
-
-- 易于理解。 客户端和维护者可以清楚地知道应在哪里查看 ADT 的规范。 接口不包含字段或实例方法的实现，因此实现细节不会混入规范，更容易理解。
-
-- 便于修改。 我们可以通过添加实现接口的类轻松增加新的实现。 如果使用工厂函数而非构造函数，客户端只会看到接口，这意味着可以在不修改客户端代码的情况下切换实现类。
+- **避免错误（Safe from bugs）**：客户端持有接口类型时，静态检查保证其只能调用接口定义的方法而触及不到实现类的私有字段或额外辅助方法；多实现时接口自动检查签名一致性；枚举则杜绝越界魔数或跨类型混用。
+- **易于理解（Easy to understand）**：客户端和维护者能直奔接口查看纯净规格，不被实现代码干扰；具名枚举常量远比裸数字或普通字符串更具自解释性。
+- **便于修改（Ready for change）**：配合工厂函数完全隐藏实现类名称，可在零客户端改动下切换不同底层实现；搜索枚举类型名即可精准定位所有依赖处并借助 IDE 安全重构。
 
 ::: insight
-TypeScript 的接口证明“这个值具有哪些成员”，却不能证明“这些成员遵守什么行为契约”。因此结构子类型适合轻量组合，但涉及可变性、前后置条件或安全边界时，仍需规格、测试和封装来补足编译器无法表达的语义。
+TypeScript 的接口证明“这个值具有哪些成员”，却不能证明“这些成员遵守什么行为契约”。因此结构子类型适合轻量组合，但涉及可变性、前后置条件或安全边界时，仍需行为规格、测试与封装来补足编译器无法表达的语义。
 :::

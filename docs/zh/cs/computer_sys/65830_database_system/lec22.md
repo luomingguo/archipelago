@@ -1,12 +1,11 @@
 ---
-title: '语义算子与数据库内置 AI'
+title: 语义算子与数据库内置 AI
 type: lecture
 lecture: 22
-tags: [semantic-operators, llm-inference, query-optimization, unstructured-data, lotus-engine]
+tags: [语义算子, LLM推理, 查询优化, 非结构化数据, LOTUS]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
 # Lec 22 语义算子与数据库内置 AI（Semantic Operators in DBMS）
 
 > MIT 6.5830 / 6.5831 · Database Systems · 第 22 讲  

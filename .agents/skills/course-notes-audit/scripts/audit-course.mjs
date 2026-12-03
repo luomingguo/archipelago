@@ -178,7 +178,7 @@ for (const file of files) {
   const tagsValid = (!('tags' in fm) || Array.isArray(fm.tags)) && tags.length >= (isConcept ? 0 : 2) && tags.length <= 7 && new Set(tags).size === tags.length && tags.every((tag) => TAG_RE.test(tag))
   if (tagsValid) coverage.validTags++
   else if (!Array.isArray(fm.tags) || tags.length === 0) {
-    issues.push(issue('required', 'no-tags', local, '缺 2–5 个小写 kebab-case 概念 tags'))
+    issues.push(issue('required', 'no-tags', local, '缺 2–5 个概念 tags'))
   } else if (tags.length > 7) {
     issues.push(issue('error', 'too-many-tags', local, `${tags.length} 个 tags，超过上限 7`))
   } else {

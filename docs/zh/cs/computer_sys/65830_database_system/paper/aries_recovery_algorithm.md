@@ -1,11 +1,10 @@
 ---
-title: 'ARIES：基于预写日志的细粒度崩溃恢复算法'
+title: ARIES：基于预写日志的细粒度崩溃恢复算法
 type: paper
-tags: [crash-recovery, aries-algorithm, write-ahead-logging, transaction-processing]
+tags: [故障恢复, ARIES, 预写日志, 事务处理]
 status: complete
 source: 'https://web.stanford.edu/class/cs345d-01/rl/aries.pdf'
 ---
-
 # ARIES：基于预写日志的细粒度崩溃恢复算法
 
 > **论文作者**：C. Mohan, Don Haderle, Bruce Lindsay, Hamid Pirahesh, Peter Schwarz  

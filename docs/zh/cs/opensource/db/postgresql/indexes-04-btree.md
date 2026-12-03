@@ -108,7 +108,7 @@ create unique index bookings_pkey2 on bookings(book_ref) INCLUDE (book_date);
 
 按照第二篇讲的三层属性接口，B-tree 的表现是：
 
-**访问方法级**：
+**访问路径级**：
 - `can_order`: 支持
 - `can_unique`: 支持（也是唯一支持唯一约束的内置索引类型）
 - `can_multi_col`: 支持
@@ -158,7 +158,7 @@ create operator #>#(leftarg=complex, rightarg=complex, procedure=complex_gt);
 
 create function complex_cmp(a complex, b complex) returns integer as $$
     select case when modulus(a) < modulus(b) then -1
-                when modulus(a) > modulus(b) then 1 
+                when modulus(a) > modulus(b) then 1
                 else 0
            end;
 $$ language sql;

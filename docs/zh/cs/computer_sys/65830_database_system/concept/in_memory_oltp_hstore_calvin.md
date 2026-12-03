@@ -1,10 +1,9 @@
 ---
-title: '全内存 OLTP 架构与确定性调度：H-Store 与 Calvin'
+title: 全内存 OLTP 架构与确定性调度：H-Store 与 Calvin
 type: concept
-tags: [in-memory-db, h-store, deterministic-transactions, calvin-protocol]
+tags: [内存数据库, H-Store, 确定性事务, Calvin]
 status: complete
 ---
-
 # 全内存 OLTP 架构与确定性调度：H-Store 与 Calvin（In-Memory OLTP & Deterministic Scheduling）
 
 > 计算机系统 · 数据库系统 · 核心概念专题  

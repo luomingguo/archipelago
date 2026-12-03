@@ -79,15 +79,15 @@ source: 'https://ocw.mit.edu/courses/9-00sc-introduction-to-psychology-fall-2011
 
 ### 分裂脑／胼胝体切开术
 
-![下方看人脑的胼胝体](/Users/mac/Library/Application Support/typora-user-images/image-20261024121658754.png)
+![下方看人脑的胼胝体](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261024121658754.png)
 
-![侧边看人脑的胼胝体](/Users/mac/Library/Application Support/typora-user-images/image-20261024121749592.png)
+![侧边看人脑的胼胝体](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261024121749592.png)
 
 在人类大脑正中央，横跨着由多达 **2 亿根有髓鞘神经纤维**构成的，连接两半球的巨大白质带，feeling like “超级高速公路”——**胼胝体（Corpus Callosum）**。
 
 
 
-![视交叉](/Users/mac/Library/Application Support/typora-user-images/image-20261024124101559.png)
+![视交叉](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20261024124101559.png)
 
 **人类视觉系统的解剖投射法则**：请大家直视前方。以你视线中心为界：
 

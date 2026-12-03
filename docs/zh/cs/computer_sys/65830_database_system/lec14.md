@@ -1,424 +1,146 @@
 ---
-title: '故障恢复精讲：ARIES 算法'
+title: 故障恢复II
 type: lecture
 lecture: 14
-tags: [aries-algorithm, compensation-log-record, repeat-history, undo-redo]
+tags: [ARIES, 补偿日志, 重演历史, Undo-Redo]
 status: complete
 source: 'https://dsg.csail.mit.edu/6.5830/'
 ---
-
-# Lec 14 故障恢复精讲：ARIES 算法
+# Lec 14 故障恢复II
 
 ## TL;DR
 
 - ARIES 是现代关系型数据库故障恢复的行业事实标准，基于预写日志（WAL）与 STEAL / NO-FORCE 缓冲池策略协同运行。
-- ARIES 经典三阶段扫描：分析阶段重构活动事务表与脏页表；重做阶段物理重演全部历史（Repeating History）；撤销阶段逆向回滚全部未完成事务。
-- 补偿日志记录（CLR）携带 `UndoNextLSN` 跳跃指针，彻底杜绝恢复期间重复崩溃引发的死循环，提供绝对的幂等性。
-- 脏页表中的 `recLSN` 记录最早导致页变脏的日志编号，将重做扫描起点精确定位为所有脏页的最小 `recLSN`。
-- GoDB Lab 4 完整落地 ARIES 协议，通过日志管理器与事务管理器的协作保障系统崩溃重启后数据自愈收敛。
-
-## 架构演进与核心洞察
-
-::: insight 补偿日志（CLR）与幂等恢复的天才之处
-ARIES 算法中最天才的设计是补偿日志记录（Compensation Log Record, CLR）。当系统在崩溃恢复的 Undo 阶段执行回滚操作时，如果恢复过程再次发生断电崩溃，传统系统可能会重复执行回滚导致数据被双重破坏。CLR 记录了 Undo 操作本身，并在页头更新 PageLSN。更为关键的是，CLR 携带了指向当前事务下一个待回滚日志的跳跃指针（`UndoNextLSN`），使得重启后系统直接跳过已回滚的步骤，绝不重复撤销。任何重做或撤销操作均是严格幂等的，保证系统无论在恢复的哪一毫秒再次断电都能最终收敛到正确状态。
-:::
+- 三阶段恢复扫描：分析阶段重构活动事务表与脏页表；重做阶段物理重演全部历史（Repeating History）；撤销阶段逆向回滚全部未完成事务。
+- 引入补偿日志记录（CLR: Compensation Log Record）记录撤销动作，确保故障恢复过程中即便再度宕机也能实现幂等恢复。
+- 深入剖析生理日志（Physiological Logging）与页内 LSN 屏障判定，在保障细粒度行级锁并发的同时兼顾极简的崩溃自愈。
 
 ## 课前阅读与文献研读 (Reading Assignment)
 
-> 本讲核心必读文献。ARIES 划时代恢复算法下篇：详尽推演 Analysis 阶段、Redo 历史重放阶段与 Undo 回滚阶段中补偿日志记录（CLR）如何杜绝崩溃恢复期间二次死机引发的无限循环。  
-> 📖 **文献研读入口**：[必读论文精读：ARIES：基于预写日志的细粒度崩溃恢复算法（恢复三阶段与 CLR 深度推导）](./paper/aries_recovery_algorithm.md)
+> 本讲官方研读体系深度聚焦 ARIES 崩溃恢复算法的核心执行机制与工程实战，接续第 13 讲推演三阶段扫描、补偿日志（CLR）与检查点：
+> 📖 **文献研读入口**：[必读论文精读：ARIES：基于预写日志的细粒度崩溃恢复算法](./paper/aries_recovery_algorithm.md)（C. Mohan et al. 1992 经典红宝书文献）
 
-## 核心机制与讲义正文
+> MIT 6.5830 / 6.5831 · Database Systems · 第 14 讲
+> 核心教材：*Readings in Database Systems* (5th Edition, Red Book)
+> 经典文献：C. Mohan et al. (IBM Almaden, 1992) *`ARIES: A Transaction Recovery Method Supporting Fine-Granularity Locking and Partial Rollbacks Using Write-Ahead Logging`*
 
-> [!TIP] **[待补截图]** 建议截取官方课件 Slides 第 14 讲中关于“ARIES 补偿日志记录（CLR）UndoNextLSN 跳跃指针避免二次崩溃回滚示意图”。此处预留插图空间。
+## 一、上节课回顾
+数据库恢复机制在系统发生故障时，依然能确保一致性、原子性和持久性。缓冲池策略：`STEAL` + `NO-FORCE`；
+DBMS 重启（易失性内存内容全部丢失）后的期望恢复行为：
+- 事务 $T_1$（在崩溃前已 COMMIT）的修改应当是持久的（即使部分数据页崩溃前未刷入磁盘，也必须恢复）。
+- 事务 $T_2$（已显式 ABORT）和事务 $T_3$（崩溃时仍在运行、未提交）的修改都应当被中止/撤销。
 
-> MIT 6.5830 / 6.5831 · Database Systems · 第 14 讲  
-> 核心教材：*Readings in Database Systems* (5th Edition, Red Book)  
-> 经典文献：C. Mohan et al. (IBM Almaden, 1992) *`ARIES: A Transaction Recovery Method Supporting Fine-Granularity Locking and Partial Rollbacks Using Write-Ahead Logging`*  
-> 配套实验：GoDB (Go-based Database Engine) Lab 4: Transactions and Recovery
-
-## 1. ARIES 恢复模型全景与核心设计哲学
+## 二、ARIES 恢复算法概述
 
 由 IBM Almaden 研究中心的 C. Mohan 等人在 1992 年提出的 ARIES（Algorithms for Recovery and Isolation Exploiting Semantics）算法，被公认为数据库故障恢复领域最重要的里程碑。
+并非所有现代数据库系统都 100% 严格按照这篇原始论文的每一个细节实现 ARIES，但它们的核心架构都非常接近。
 
-ARIES 建立在三大核心基石之上：
-1. **预写日志与生理日志（WAL with Physiological Logging）**：
-   脏页写盘前日志先行落盘，单条日志物理寻址到页、逻辑修改于页内；
-2. **重做期间重演历史（Repeating History during Redo）**：
-   在系统重启后的 Redo 阶段，ARIES 不区分事务是已提交还是未完成，完全无差别地将数据库从崩溃时刻的状态精准“重演”出来，包括那些最终会被中止的事务操作；
-3. **撤销期间记录补偿日志（Logging Changes during Undo via CLR）**：
-   在回滚未完成事务的操作时，系统会像正常更新一样生成特殊的补偿日志（CLR），赋予恢复流程完全的幂等性。
+ARIES 核心方法：三阶段日志扫描：
+1. 分析阶段（Analysis）：扫描日志以确定崩溃发生时哪些事务未完成、哪些脏页可能未刷盘，明确接下来需要做什么；
+2. 重做阶段（Redo）：确保数据库反映出所有已写入日志但尚未刷入磁盘数据表的更新。
+  - 关键细节：包括那些属于最终将被回滚的未提交事务的更新也要重做！因为这能保证数据库先精准恢复到崩溃发生前一瞬间的物理状态（即 Repeating History）
+3. 撤销阶段（Undo）： 回滚所有在崩溃时仍未提交的事务（loser transactions）。
 
----
+### WAL 日志记录格式扩展
+我们需要扩展上节课讲过的日志记录格式，加入额外字段：
+- 每一条日志记录都包含一个全局唯一、单调递增的日志序列号（Log Sequence Number，简称 LSN）。
+- LSN 代表了事务对数据库做出修改的物理先后顺序。
 
-## 2. ARIES 核心元数据与正常运行推进
+![对比内存和硬盘的状态](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/lec14-aries-memory-disk.png)
+写入日志记录的执行规范：
+- 每一条日志记录都必须拥有一个唯一的 LSN
+- 每当事务修改了内存数据库中的一个页时，必须同步更新该数据页的`pageLSN`
+  - 必须**先**将日志记录追加到内存WAL缓冲区，**再**在内存中修改数据页本身并更新`pageLSN`
+- 每当DBMS将内存中的WAL缓冲区写到磁盘时，更新内存中的`flushedSN`
 
-在系统正常运行期间，数据库内核维护一组关键的状态标识与内存动态表。
+正常的的执行流程，本节课的核心假设：
+- 执行流程每个 txn 都会掉调用一些列的读和写操作，最后紧跟 commmit 或者 rollback
+- 所有单条日志记录都能放入单个数据页内
+- 磁盘写入是原子的
+- 采用单版本元组配合强严格的2PL
+- 采用 `STEAL` + `NO-FORCE` 缓冲池管理策略配合WAL
+- 采用物理日志记录方案
+- 暂时忽略索引的日志记录（以简化模型）
 
-### 2.1 日志序列号（LSN）体系
+### 事务提交路径
+- 当一个事务提交时，DBMS会向日志中写入一条`COMMIT`记录
+  - 只有当这条 `COMMIT` 记录真正落盘时，事务才会被视为已提交
+  - 由于日志是按前缀顺序（prefix-at-a-time）连续刷写到磁盘的，因此 COMMIT 记录之前的所有修改日志此时也必然已经安全落盘
+- 如果日志中没有找到某个事务的 COMMIT 记录，则系统默认推定该事务需要中止回滚。
 
-每个日志记录被赋予一个单调递增的 64 位整数——**日志序列号（Log Sequence Number, LSN）**。
-
-```mermaid
-flowchart LR
-    subgraph Mem["内存状态"]
-        PLSN["PageLSN<br/>(位于每个数据页头)"]
-        ATT["活动事务表 (ATT)<br/>追踪各事务 lastLSN"]
-        DPT["脏页表 (DPT)<br/>追踪脏页 recLSN"]
-    end
-    subgraph Disk["磁盘状态"]
-        FLSN["flushedLSN<br/>(已安全落盘的最大 LSN)"]
-        WALFile["WAL 日志文件<br/>(物理持久化流)"]
-    end
-    PLSN -.->|"必须 <= flushedLSN"| FLSN
-    ATT -.->|"关联最新日志"| WALFile
+![事务T4执行COMMIT时内存日志缓冲与磁盘WAL的状态变化](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/lec14-aries-t4-commit-wal.png)
+上图所示，内存WAL缓冲区积攒了$T_4$的完整日志，当执行 COMMIT 时，系统将 `012` 到 `015` 这一整段日志顺序追加刷入磁盘的 WAL 文件中，并将内存中的 flushedLSN 更新为 `015`，刷盘完成后，系统就可以安全地截断/清理（trim）内存中 `flushedLSN` 之前的日志缓冲区了；同时，内存缓冲池中的数据页（$A=5, B=3, C=2$）无需立刻覆盖磁盘上的旧数据页（$A=4, B=2, C=2$），因为已经满足 NO-FORCE 与 WAL 规则。
+```txt
+012 <T4 BEGIN>
+013 <T4, A, 4, 5>
+014 <T4, B, 2, 3>
+015 <T4 COMMIT>*
 ```
 
-- **`PageLSN`**：存储在每一个数据页的页头，记录最近一次对该页进行修改的日志记录 LSN；
-- **`flushedLSN`**：内存中维护的全局标量，记录当前已经成功持久化刷入磁盘的最大日志 LSN；
-- **`recLSN`（Recovery LSN）**：存储在脏页表（DPT）中，记录导致该页在内存中由“干净”变为“脏”的**第一条**日志 LSN。它是该页尚未写回磁盘的最早修改起点；
-- **`lastLSN`**：存储在活动事务表（ATT）中，记录该事务所追加的最新一条日志记录的 LSN。
-
-### 2.2 内存核心追踪表
-
-1. **活动事务表（Active Transaction Table, ATT）**：
-   - 追踪当前系统中所有正在运行但尚未完全提交或中止的事务；
-   - 字段包括：`TxID`、事务状态（`Running` / `Committing` / `Aborting`）、`lastLSN`。
-2. **脏页表（Dirty Page Table, DPT）**：
-   - 追踪当前驻留在缓冲池中且内容与磁盘文件不一致的脏页；
-   - 字段包括：`PageID`、`recLSN`。当一个脏页被缓冲池成功刷盘写回后，该条目从 DPT 中移除。
-
-### 2.3 正常运行路径：提交与中止
-
-在数据库系统没有发生故障的正常运行期，事务执行的所有写操作都会持续向 WAL 追加更新日志，同时原子更新内存中的活动事务表（ATT）与脏页表（DPT）。对于正常的事务提交与主动中止操作，系统遵循标准的状态迁移路径。
-
-如下面的时序图所示，事务在生命周期中经历了日志生成、LSN 递增登记、强制同步落盘与最终资源清理的完整闭环：
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant T as 事务线程
-    participant LM as 日志管理器 (LogMgr)
-    participant ATT as 活动事务表
-    participant DPT as 脏页表
-    participant WAL as 磁盘 WAL 文件
-
-    Note over T,WAL: 正常修改路径 (Update Path)
-    T->>LM: 生成 Update 日志 (PrevLSN = lastLSN)
-    LM-->>T: 分配新 LSN = 105
-    T->>ATT: 更新 lastLSN = 105
-    T->>DPT: 若页面初次变脏，登记 recLSN = 105
-    Note over T,WAL: 提交路径 (Commit Path)
-    T->>LM: 追加 Commit 日志 (LSN = 106)
-    LM->>WAL: 强制 fsync 刷盘至 LSN >= 106
-    WAL-->>LM: 落盘成功
-    T->>LM: 追加 End 日志 (LSN = 107)
-    T->>ATT: 移除该事务条目
-    T-->>T: 向客户端返回提交成功
-```
-
-- **正常提交路径**：写入 `Commit` 日志并调用 `fsync` 强制落盘。一旦落盘成功，事务即视为持久化成功。随后追加一条无需强制刷盘的 `End` 日志，并将该事务从 ATT 中清理。
-- **正常中止路径**：事务在执行中主动中止时，从 ATT 中读取其 `lastLSN`，沿着 `PrevLSN` 指针逆向扫描其所有日志，为每一次反向撤销操作写入一条补偿日志（CLR），直至回滚到事务起点，最后写入 `End` 日志。
-
----
-
-## 3. ARIES 崩溃恢复三大扫描阶段深度剖析
-
-当数据库系统遭遇掉电或崩溃重启后，ARIES 恢复程序依次执行三个独立的日志扫描阶段。
-
-```mermaid
-flowchart LR
-    CP["最新非阻塞检查点<br/>(Checkpoint)"] -->|"正向扫描 (Forward)"| Crash["崩溃发生点<br/>(Crash Point)"]
-    minRecLSN["全局最早脏页起点<br/>min(recLSN)"] -->|"正向重演 (Forward)"| Crash
-    Crash -->|"逆向回滚 (Backward)"| OldestLoser["最老未完成事务起点<br/>min(Losers lastLSN)"]
-
-    subgraph Phase1["阶段一: 分析阶段 (Analysis)"]
-        CP -.-> Crash
-    end
-    subgraph Phase2["阶段二: 重做阶段 (Redo)"]
-        minRecLSN -.-> Crash
-    end
-    subgraph Phase3["阶段三: 撤销阶段 (Undo)"]
-        Crash -.-> OldestLoser
-    end
-```
-
-### 3.1 阶段一：分析阶段（Analysis Phase）
-
-- **扫描起点**：从磁盘上找到的最新一个成功写入的检查点（`CHECKPOINT-BEGIN`）开始；
-- **扫描方向**：**从前向后（正向扫描）**直至日志末尾；
-- **核心使命**：
-  1. 重构崩溃瞬间内存中的活动事务表（ATT）与脏页表（DPT）；
-  2. 确定在崩溃发生时哪些事务处于未完成状态（这些事务被称为“失败者 Losers”）；
-  3. 确定阶段二（Redo 阶段）的扫描起点：即重构后的 DPT 中所有记录的**最小 `recLSN`**。
-
-### 3.2 阶段二：重做阶段（Redo Phase - “重演历史”）
-
-- **扫描起点**：从分析阶段确定的全局 $\min(\text{recLSN})$ 开始；
-- **扫描方向**：**从前向后（正向扫描）**直至日志末尾；
-- **核心哲学**：**重演历史（Repeating History）**。ARIES 在此阶段一视同仁地重做**所有**事务的操作（包括已提交的事务和注定要被回滚的 Losers 事务），同时重做 CLR 记录的操作，使数据库物理恢复到崩溃发生前一微秒的完全相同状态。
-- **重做判断与条件跳过**：
-  对于扫描到的每一条可重做日志，检查对应的目标页面是否确实需要重做：
-  1. 若目标 `PageID` 不在 DPT 中，说明该页修改在崩溃前早已刷盘，**跳过**；
-  2. 若目标 `PageID` 在 DPT 中，但 $\text{LSN} < \text{recLSN}$，说明该修改也已落盘，**跳过**；
-  3. 若以上均不满足，从磁盘调入该数据页，若页头的 $\text{pageLSN} \ge \text{LSN}$，说明该修改已经持久化，**跳过**；
-  4. 只有当 $\text{pageLSN} < \text{LSN}$ 时，才真正将修改应用到数据页上，并将页头的 `pageLSN` 更新为此 LSN。
-
-### 3.3 阶段三：撤销阶段（Undo Phase - “回滚失败者”）
-
-- **扫描起点**：从崩溃发生时的日志末尾开始；
-- **扫描方向**：**从后向前（逆向扫描）**；
-- **核心使命**：将分析阶段识别出的所有未完成事务（Losers）所做的全部修改彻底撤销。
-- **撤销执行流程**：
-  1. 系统维护一个集合包含所有 Loser 事务的当前 `lastLSN`；
-  2. 每次从集合中选出最大（即最新）的一个 LSN 进行回滚处理；
-  3. 执行撤销操作，并立即为该撤销写入一条**补偿日志记录（CLR）**；
-  4. CLR 的 `UndoNextLSN` 字段被设置为当前被撤销日志的 `PrevLSN`；
-  5. 当某事务的所有操作均已撤销完毕，写入 `End` 日志并将其从集合中移除，直至所有 Loser 事务处理完毕。
-
----
-
-## 4. 补偿日志（CLR）与恢复期崩溃的幂等防线
-
-故障恢复算法面临的最极端考验是：**在恢复阶段正在执行 Undo 回滚时，系统突然再次断电崩溃！**
-
-```mermaid
-flowchart TD
-    subgraph Normal["常规回滚"]
-        L10["LSN 10: T1 Update Page A"] --> L20["LSN 20: T1 Update Page B"]
-    end
-    subgraph CrashRecovery["系统首次崩溃后恢复"]
-        L20 -.->|"回滚 LSN 20"| CLR1["LSN 30: CLR for LSN 20<br/>(UndoNextLSN = 10)"]
-        CLR1 -.->|"突发二次断电崩溃!"| Crash2["★ 第二次断电崩溃 ★"]
-    end
-    subgraph SecondRecovery["第二次重启后恢复"]
-        Crash2 -.->|"直接根据 UndoNextLSN 指针跳过 LSN 20"| L10
-        L10 -.->|"回滚 LSN 10"| CLR2["LSN 40: CLR for LSN 10<br/>(UndoNextLSN = null)"]
-        CLR2 -.-> End["LSN 41: T1 END"]
-    end
-```
-
-### 4.1 为什么普通 Undo 日志会导致死循环崩溃？
-
-若没有 CLR，系统在回滚 LSN 20 时若再次断电，重启后系统又会发现 LSN 20 未提交，再次尝试回滚 LSN 20。如果恢复代码本身存在边缘缺陷或反复遭遇断电，恢复过程将永远陷入重复回滚的死循环。
-
-### 4.2 CLR 的不可撤销性与跳跃指针
-
-- **CLR 绝不被撤销**：补偿日志本身记录的是一个撤销动作，对 CLR 进行回滚在语义上是荒谬的；
-- **`UndoNextLSN` 跳跃导航**：CLR 内部携带一个显式指针 `UndoNextLSN = PrevLSN(被撤销日志)`。
-  当二次崩溃重启后，扫描到 CLR 时，Undo 引擎直接读取 `UndoNextLSN`，跳过已经成功补偿过的修改，直接回滚上一步操作。这种设计确保了：**无论系统在恢复期间断电重启多少次，恢复总工作量严格单调递减，保证系统最终收敛完成恢复！**
-
----
-
-## 5. 非阻塞模糊检查点机制（Fuzzy Checkpoint）
-
-在 ARIES 架构中，检查点是完全非阻塞的，其具体执行时序如下：
-
-1. 写入一条 `<CHECKPOINT-BEGIN>` 日志，记录启动时刻；
-2. 扫描内存，复制当前活动事务表（ATT）与脏页表（DPT）的快照；
-3. 将此快照作为内容写入一条 `<CHECKPOINT-END>` 日志并落盘；
-4. 将 `<CHECKPOINT-BEGIN>` 的起始 LSN 写入磁盘固定主扇区的 Master Record 中。
-
-在整个检查点执行期间，无需任何全局锁，读写事务不受任何干扰。
-
----
-
-## 6. 经典文献研读与学术思辨
-
-### 6.1 ARIES 论文精读（C. Mohan et al., ACM TODS 1992）
-
-Mohan 等人在 1992 年发表的 66 页长篇论文 *`ARIES: A Transaction Recovery Method Supporting Fine-Granularity Locking and Partial Rollbacks Using Write-Ahead Logging`* 彻底统一了工业界数据库的恢复理论。
-
-- **核心历史贡献**：
-  1. 首次论证了为什么“重演历史（Repeating History）”比“仅重做已提交事务”更为严谨且易于支持细粒度行锁与锁释放；
-  2. 提出了基于 CLR 的绝对幂等性保证；
-  3. 允许部分回滚（Partial Rollbacks，如保存点 Savepoint）。
-- **学术思辨：为什么 ARIES 要先重做未提交事务然后再撤销它？**
-  如果直接跳过未提交事务的重做，系统必须在重做阶段动态解析并发事务交织的修改。然而在细粒度行锁和复杂多索引修改（如 B+ 树分裂）下，未提交事务所造成的物理页面结构变更可能已经被后续已提交事务观察或依赖。重演历史确保了所有页面的物理拓扑结构完全恢复到崩溃时的确定性状态，使得随后的 Undo 能够安全地在确定拓扑上执行。
-
----
-
-## 7. GoDB 实验对齐与工业级实践
-
-在 GoDB 实验体系的 Lab 4（Transactions & Recovery）中，学生需要亲手实现 ARIES 核心模块：
-
-- **`LogFile`**：管理磁盘 WAL 文件的追加、头部定位与原子刷盘；
-- **`TransactionManager`**：维护全局并发事务状态，在提交与中止时协调日志写入；
-- **`BufferPool`**：严格执行 WAL 铁律，在脏页换出前校验 `flushedLSN >= pageLSN`；
-- **`RecoveryManager`**：实现 Analysis、Redo 与 Undo 三大阶段逻辑，并在恢复过程中正确生成 CLR。
-
----
-
-## 8. 课后深度思考题
-
-### 思考题 1：重演历史（Repeating History）在并发行级锁系统中的不可替代性
-设想两个并发事务 $T_1$ 和 $T_2$ 分别修改了同一个数据页 $P$ 中的不同元组（行锁隔离）。$T_1$ 先修改后系统换页刷盘，随后 $T_2$ 修改但未提交，此时发生系统崩溃。
-1. 为什么传统的“仅重做已提交事务”算法在处理多行并发修改时极难实现？
-2. ARIES 是如何通过先在 Redo 阶段重演 $T_2$ 的历史修改、再在 Undo 阶段撤销 $T_2$，来解耦恢复逻辑与并发锁管理器的？
-
-### 思考题 2：ARIES 恢复期间突发重复断电的边界推演
-假设事务 $T_1$ 产生了日志 $L_1, L_2, L_3$。系统崩溃重启进入 Undo 阶段：
-- 成功撤销了 $L_3$ 并写入了 $\text{CLR}_3$（其 $\text{UndoNextLSN} = L_2$）；
-- 正在撤销 $L_2$ 时，机房再次断电崩溃！
-1. 在第二次重启后，分析阶段和重做阶段将如何处理 $\text{CLR}_3$？
-2. 阶段三（Undo）将从哪一条日志开始继续回滚？请画出两次崩溃间的日志链路与指针跳跃关系。
-
----
-
-## 详细机制推导与原版课堂图解
-
-> MIT 6.5830 / 6.5831 · Database Systems · 第 14 讲  
-> 核心教材：*Readings in Database Systems* (5th Edition, Red Book)  
-> 配套实验：GoDB (Go-based Database Engine)
-
-## 存储类型
-
-| 存储类型         | 数据持久性             | 典型示例                                                     | 适用场景                               |
-| :--------------- | :--------------------- | :----------------------------------------------------------- | :------------------------------------- |
-| 易失性存储       | 断电丢失               | DRAM、SRAM                                                   | 高速缓存、内存计算                     |
-| 非易失性存储     | 断电保留               | HDD、SSD                                                     | 文件存储、数据库                       |
-| 稳定存储（理论） | 永不丢失（需冗余实现） | 无直接对应硬件，但可通过多设备冗余（如 RAID**、**分布式存储**）**来近似实现 | 关键数据备份（如金融交易、分布式系统） |
-
-DBMS 使用易失性存储（如内存）来缓存缓冲池中的页数据，因为易失性存储的读写速度远快于非易失性存储（如硬盘）。然而，DBMS 需要保证数据的持久性（Durability），因此为了性能考虑，允许缓冲池中存在脏页（Dirty Pages）（即已被修改但尚未写入磁盘的页），并在必要时才将其刷入非易失性存储。
-
-## 故障分类
-
-由于 DBMS 的组件基于不同存储设备划分，系统需应对多种可能的故障。其中部分故障可恢复，而另一些则无法自动修复。
-
-**Type #1: 事务故障**
-
-当事务执行过程中出现错误并被迫中止时，即发生事务故障。主要分为两类：
-
-- 逻辑错误，事务因内部错误条件无法完成（如违反完整性约束、数据一致性冲突）
-- 内部状态错误：DBMS 因系统状态异常必须终止活动事务（如死锁）
-
-**恢复方式**： 通过事务日志 UNDO 未提交的操作，确保数据库恢复到一致状态
-
-**Type #2: 系统故障**
-
-系统故障指运行 DBMS 的底层软件或硬件意外失效，需通过崩溃恢复协议处理。
-
-- 软件故障： DBMS 实现缺陷导致系统中断（如未捕获的除零异常）
-- 硬件故障：主机意外崩溃（如断点）。此时假设非易失性存储数据未被破坏（即故障停止假设，Fail-stop），以简化恢复流程
-
-**恢复方式**： 利用预写日志（WAL）和检查点（checkpoint），通过 REDO 重放已提交的事务，UNDO 未提交失误。
-
-**Type #3 存储介质故障**
-
-存储介质故障指物理存储设备损坏且无法修复，需从备份中还原系统。此类故障 无法由 DBMS 自动恢复，必须人工干预。
-
-- 不可修复的硬件故障（如磁头撞击导致磁盘损坏），破坏部分或全部非易失性存储数据（假设损坏可被检测到）。
-
-## 加锁粒度
-
-### 背景：权衡
-
-性能和一致性的权衡
-
-- 一个涉及许多记录的事务将不得不获取许多锁！
-  - 这增加了每个操作的开销
-- 一个只需要访问部分表格但却锁定整个表格的事务将限制并发性。
-- 允许的情况包括：
-  - 当事务只需要修改或查询少量记录时， 最好使用较细粒度的锁定机制，如记录级别或页面级别的锁定
-  - 锁定多个记录的事务使用表格锁
-
-### 多粒度锁定增加了复杂性
-
-- 需要确保不同粒度的锁可以共存
-
-- **并非简单问题，例如：**
-
-  - 如果事务 T1 尝试在表 A 的某个记录上获取锁，而事务 T2 已经获取了表 A 的写锁，则应该阻止 T1 获取该记录的锁
-
-- 解决方案： 引入层次锁（或者说，锁的层次结构）
-
-  ```text
-  Table
-  	Page
-  		Record
-  或者是
-  Table
-  	Range
-  		Record
+### 事务中止路径
+中止（Aborting）一个事务比提交要棘手得多，为此，我们需要在每条日志记录中再增加一个字段：`prevLSN`（前驱日志日志序列号），指向同一个事务产生的上一条日志记录的 LSN。这样就能为每个事务维护一条反向单链表，方便系统顺藤摸瓜地倒序遍历并撤销该事务的所有修改。
+
+朴素方案： 按逆序应用撤销操作，在所有修改都被还原后释放锁，向日志中写入一条 ABORT 记录。这套朴素做法会有什么问题？（引出后面场景）
+
+恢复期间再次崩溃——如果系统在执行回滚或崩溃恢复的过程中再次发生断电崩溃，我们的操作会不会反过来把数据库状态彻底破坏？
+
+![具体案例演示为什么直接原地 Undo 会出大问题](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/lec14-aries-undo-problem.png)
+初始状态：
+- 磁盘WAL日志显示
+  ```txt
+  012: <T4 BEGIN>
+  013: <T4, A, 4, 5>（T4 把 A 从 4 改成 5
+  014: <T4, B, -, 3>（T4 把 B 从空值 - 改成 3）
   ```
+- 随后 $T_4$ 主动发起中止（$T_4$ aborts!），释放了锁，但还没来得及写 ABORT 日志。
+- 紧接着另一个事务 $T_5$ 运行
+  ```txt
+  015: <T5, B, -, 3>
+  016: <T5 COMMIT>
+  ```
+  此时磁盘上的数据页（及刚读入内存缓冲池的数据页）在崩溃重启重做（Redo）之后，状态为
+  `A=4, B=3, C=2`
 
-  关键思想： **在获取低级别锁（如记录锁）之前，先获取高级别锁（如表锁）**。
+下面 展示直接逆序回滚T4灾难
+![展示直接逆序回滚T4的灾难](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/lec14-aries-reverse-rollback-disaster.png)
+- 重启恢复时，系统发现 $T_4$ 没有 COMMIT 记录，于是顺着 $T_4$ 的日志（`014` $\rightarrow$ `013`）逆序执行撤销。
+- 系统执行到`014: <T4, B, -, 3>`的撤销操作时，它会把内存缓冲池的B还原为修改前的旧值！直接覆盖了T5的提交，或者如果刷盘后再次崩溃又重复执行一次Undo，彻底破坏数据一致性。
+**核心本质：在ARIES中，撤销（Undo）操作不是幂等的**。
+这是采用生理/逻辑撤销（(physio)logical undo）不可避免的结果（重复执行多次 Undo 会导致数据错乱，比如余额被连续加两次），因此，系统必须精准追踪 Undo 的执行进度，确保每一条日志的撤销动作只被执行一次（only apply it once）。
+重做（Redo）操作却是天然幂等的（idempotent）！这完全归功于每个数据页上的 `pageLSN` 检查（如果发现 `pageLSN >= 当前日志 LSN`，说明这一步已经做过了，直接跳过即可）。
 
-> 如果一个事务想要修改单个记录？它是否需要在整个表上获取 X 锁定？
->
-> 这似乎违背了记录级别锁定的目的！
+破局思路：一种专门用来记录“撤销动作”的特殊日志——补偿日志记录（Compensation Log Record, CLR）；
+核心巧思：
+- 每一次回滚动作，现在都会生成一条前向重做记录（redo record）
+- 这条记录拥有自己全局唯一的LSN，并且遵守WAL规则——在真正修改/还原数据页之前先行写入日志
+- 这条特殊的重做日志记录在逻辑上“抵消/取消了之前某条需要被撤销的更新记录”
 
-----
+![一张包含8列的记录表](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/lec14-aries-log-record-table.png)
+初始正常操作记录：
 
-## 意向锁（Intention Locks）
+```txt
+LSN 001 | prevLSN: nil | TxnId: T1 | Type: BEGIN
 
-解决方案： 意向锁
+LSN 002 | prevLSN: 001 | TxnId: T1 | Type: UPDATE | Object: A | Before: 30 | After: 40
 
-```text
-Table
-	Page
-		Record
+LSN 003 | prevLSN: 002 | TxnId: T1 | Type: UPDATE | Object: B | Before: 10 | After: 24
 ```
 
-关键思想：
+第一步撤销（生成一条补充日志）：
+- 系统顺着链条找到 $T_1$ 最后一条更新记录 `003`，将其还原（把对象 B 改回修改前的值 10）。在修改数据页之前，先追加写入日志：
+```txt
+LSN 004 | prevLSN: 003 | TxnId: T1 | Type: CLR | Object: B | Before: - | After: 10 | UndoNextLSN: 002
+```
+关键细节： UndoNextLSN 直接复制了被撤销记录 003 的 prevLSN（即 002），指明下一步该去撤销哪条记录。
 
-- 假设事务 T1 想要写记录 R1
-- 需要在包含 R1 的表和页上获取意向锁
-- 意向锁在更高层次上标记某个事务在较低层次上有一个锁
-- 意向锁
-  - 可以是读意向（IS）锁或写意向（IX）锁
-  - 防止当一个事务在较低层次对象上工作时，其他事务获取整个对象的锁。例如， 当 T1 在记录 R1 上有写锁时，意向锁确保其他事务不能在 T1 完成之前锁定整个表进行修改。
-  - 不同事务可以同时持有对同一个对象的锁，前提是这些锁是兼容的。下面是 *锁兼容性矩阵*
+第 2 步撤销（生成第二条补偿日志）：系统根据 004 的 UndoNextLSN 找到记录 002，将其还原（把对象 A 改回修改前的值 30）。追加写入第二条补偿日志：
 
-> [!NOTE]
->
-> 根据锁在**意图**分类，有：
->
-> - **S (Shared)**：共享锁，提供读取权限。
-> - **X (eXclusive)**：排他锁，提供读取和写入权限。
-> - **IX (Intention eXclusive)**：意向排他锁。
-> - **IS (Intention Shared)**：意向共享锁。
-> - **SIX (Shared Intention eXclusive)**：共享意向排他锁。
->
-> 锁在**粒度**上分类，包括（从上到下，层次越来越高）：
->
-> - 元祖（记录级别锁）--> 慢
-> - 页
-> - 表
-> - DB --> 限制并发
-
-| T2 trying to acquire \ T1 holds | S    | X    | IX   | IS   | SIX  |
-| ------------------------------- | ---- | ---- | ---- | ---- | ---- |
-| **S**                           | ✔    |      |      | ✔    |      |
-| **X**                           |      |      |      |      |      |
-| **IX**                          |      |      | ✔    | ✔    |      |
-| **IS**                          | ✔    |      | ✔    | ✔    |      |
-| **SIX**                         |      |      |      |      |      |
-
-从上图中我们可以发现
-
-- 如果 T1 正在更新较低层次数据，T2 不能读取整个层次的数据
-
-- 如果 T1 正在读取较低层次数据，T2 可以读取整个层次的数据
-
-- 如果 T1 正在更新较低层次数据，T2 不能更新整个层次的数据
-
-- 如果 T1 正在读取较低层次数据，T2 可以更新整个层次的数据
-
-- 如果 T1 正在读取/更新较低层次的数据，T2 可以读取/更新较低层次的数据
-
-  > 那如果它们尝试访问相同的较低层次对象呢？
-
-  A: 较低层次的锁将会阻止它们
-
-### 意图锁 （IS/IX ）的协议
-
-1. 考虑事务 T 尝试在层次结构的第 j 层对记录 R 获取 S/X 锁
-2. for each level L in 1 ... j - 1
-   - 在 L 层中， R 所在对象获取 IS / IX 锁
-     - 如果不能兼容，则阻塞
-3. 获取记录的 S/X 锁
-4. 当释放锁的时候按照相反的顺序
+```txt
+LSN 005 | prevLSN: 004 | TxnId: T1 | Type: CLR | Object: A | Before: - | After: 30 | UndoNextLSN: 001
+```
+假设此时系统突然发生断电崩溃：重启后，重做阶段会先重放已落盘的 `004` 和 `005`（确保 `B=10` 和 `A=30` 的还原操作已经生效）。随后的撤销阶段顺着 005 的 `UndoNextLSN（001）`往前找，发现 001 已经是 BEGIN 记录，于是不会再去重复撤销 002 和 003，完美解决了重复回滚的问题。第 23 页：补偿日志记录实例——第 3 步（完成中止）第 3 步收尾：顺着 005 的 UndoNextLSN 到达 LSN 001（BEGIN），说明 $T_1$ 的所有修改已全部撤销完毕。系统向日志中写入最终的事务结束标记：LSN 006 | prevLSN: 005 | TxnId: T1 | Type: ABORT | Object: - | Before: - | After: - | UndoNextLSN: -至此，事务 $T_1$ 彻底完成中止流程。第 24 页：补偿日志记录核心要点总结补偿日志记录只做重做（redo-only）： 它专门用来描述为了撤销先前某条操作而执行的数据修改，其本身永远不会被再次撤销。
+保留前向链表结构： 它依然维护着正常的 `prevLSN` 指针，同时额外携带 `UndoNextLSN` 指针——该指针直接指向被它抵消掉的那条更新记录的上一条日志，从而在恢复期间再次发生崩溃时充当“跳过已撤销步骤”的快捷导航。
+一视同仁地重放： 在崩溃重启的重做阶段，补偿日志记录与普通更新日志一视同仁，都会被顺次重放。
 
 ![截屏 2024-07-17 05.50.01](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6852e456a0da8.png)
 
