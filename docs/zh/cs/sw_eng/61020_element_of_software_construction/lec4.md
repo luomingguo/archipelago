@@ -1,37 +1,39 @@
 ---
-title: 规格
+title: 接口规格
 type: lecture
 lecture: 4
-tags: [specification, precondition, postcondition, exception-handling, module]
+tags: [接口规格, 前置条件, 后置条件, 异常处理, 模块化]
 status: complete
-source: 'https://web.mit.edu/6.102/www/sp24/classes/04-specifications/'
+source: 'https://web.mit.edu/6.102/www/sp26/classes/04-specifications/'
 ---
-# Lec 4 规格
+# Lec 4 接口规格（Specifications）
 
 ## TL;DR
 
-- 规格是客户端与实现者之间的行为契约：前置条件限定合法调用，后置条件和副作用描述实现必须保证的结果。
-- 行为等价取决于客户端可观察的结果，而不是代码结构；只要满足同一规格，不同算法和数据表示就可以互换。
-- 测试必须遵循规格，不能依赖未承诺的行为；对可变参数、异常和特殊返回值的约定必须显式写入契约。
-- 模块规格由所有导出成员的规格组成，未导出实现细节应保持私有，以限制客户端依赖并保留修改自由。
+- 规格是客户端与实现者之间的行为契约：前置条件（`requires`）限定合法调用并由客户端负责，后置条件（`effects`）限定返回值、异常与副作用并由实现者保证。
+- 行为等价取决于客户端通过规格所依赖的可观察结果，而非代码结构；契约像一道防火墙，使双方可以在各自一侧独立修改而不破坏正确性。
+- 除非规格显式允许，函数参数与返回值默认禁止 `null`、默认允许空值（如 `""`、`[]`），且默认不允许修改输入可变对象。
+- 异常应用于信号化可预期失败（写入 `@throws`）或暴露程序 bug（如 `TypeError`，不写入 `@throws`）；在 TypeScript 中，用 `T | undefined` 联合类型配合严格空值检查表达特殊返回结果比非受检异常更安全。
 
-## 规格的学习目标
+## 学习目标与课前准备
 
-规格目标
+本讲完成后，你应当能够：
 
-- 理解函数规格中的先决条件与后置条件，并能够编写正确的规格
-- 能够根据规格写测试
-- 理解如何处理异常
+- 理解函数规格中的**前置条件（precondition）**与**后置条件（postcondition）**，并能够编写正确的规格；
+- 依据规格而非实现细节编写正确的测试用例；
+- 理解何时以及如何使用异常（exceptions）与特殊返回值。
 
-## 1. 规格建立实现与客户端的契约
+如果使用官方课程环境学习，可在 VS Code 的 Praxis Tutor 中完成 **Comments & Assertions** 与 **Exceptions** 两个练习分类。
 
-规格（specifications）是团队合作的关键。没有规格，就不可能落实实现函数的责任。规格扮演着契约（contract）的角色： 实现者有责任遵守契约。规格对双方都提出了要求：当规格包含前提条件时，客户也有责任。
+## 规格建立实现与客户端的契约
 
-我们将探讨**函数规格**所扮演的角色。我们将讨论什么是前提条件和后置条件，以及它们对函数的实现者和客户意味着什么。我们还将讨论如何使用异常，这是一个重要的语言特性，不仅在 TypeScript 中，在 Python、Java 和许多其他现代语言中也都有，它使我们能够使函数接口更安全，免受错误侵害，并且更易于理解。
+**规格（Specifications）**是团队协作的基石——没有规格，就不可能把实现某个函数的职责清晰地委派给别人。规格扮演着**契约（contract）**的角色：实现者有责任满足契约，而调用函数的客户端可以放心依赖契约。就像现实中的法律合同一样，规格对双方都提出要求：当规格包含前置条件时，客户端同样负有遵守义务。
 
-## 2. 行为等价
+本讲围绕**函数规格**展开，剖析前置条件和后置条件对实现者与客户端的意义，并讨论如何在 TypeScript 中安全、清晰地结合静态类型、TypeDoc 注释、异常和联合类型表达接口契约。
 
-假设你正在编写一个包含此函数的程序，该函数用于查找数组中整数的索引：
+## 行为等价（Behavioral Equivalence）
+
+假设你正在维护一个包含如下查找函数的程序，该函数返回整数在数组中的下标：
 
 ```ts
 function find(arr: Array<number>, val: number): number {
@@ -42,43 +44,11 @@ function find(arr: Array<number>, val: number): number {
 }
 ```
 
-find 函数在程序中有很多客户（函数被调用的地方）。当 find 函数传入一个大数组时，它找到的值很可能要么靠近数组的开头，要么靠近结尾，也就是一快一慢。所以，你想出了一个巧妙的办法，通过同时从数组的两端搜索来加快速度：
+`find` 在程序中有大量客户端（调用点）。你注意到实际调用大数组时，目标值往往要么靠近开头（很快找到）、要么靠近结尾（极慢，几乎扫完整张数组），于是想到一个聪明的主意——从数组两端同时向中间夹逼搜索：
 
 ```ts
 function find(arr: Array<number>, val: number): number {
-    for (let i = 0, j = arr.length-1; i <= j; i++, j--) {
-        if (arr[i] === val) return i;
-        if (arr[j] === val) return j;
-    }
-    return -1;
-} 
-```
-
-行为等价要求我们，必须在没有影响正确性前提下，进行替换。这些实现不仅性能上有差异，可能在输出上也会有差异。当 val 仅在数组中出现一次时，两个实现的行为是相同， 即返回哪个索引。如果客户对行为有其他假设，比如总是希望返回最小的索引，那么就不能替换这两个实现。例如，规格可以**要求**：`val` 在数组中只出现一次，并且返回满足 `arr[i] = val` 的索引。
-
-> ```
-> find(arr: Array<number>, val: number): number
-> requires: val occurs exactly once in arr
-> effects: returns index i such that arr[i] = val
-> ```
-
-**规格外的事我们不需要多管闲事**。 比如上面的`return -1`。
-
-## 3. 为什么要规格？
-
-我们的 find 示例展示了规格如何帮助程序既能适应更改，又能避免 bug。程序中许多最严重的 bug 都是由于对两段代码接口行为的误解而产生的。
-
-规格对模块的客户非常有益，因为它们有助于使模块更容易理解，就像黑匣子外面的标签一样。有了规格，你无需阅读模块代码就能理解模块的功能。如果你不相信阅读规格比阅读代码更容易，请比较上面的 find 规格和下面其棘手的实现。
-
-```ts
-find(arr: Array<number>, val: number): number
-require: `val` occurs exactly once in `arr`
-effects: return index i such that arr[i] = val
-```
-
-```ts
-function find(arr: Array<number>, val: number): number {
-    for (let i = 0, j = arr.length-1; i <= j; i++, j--) {
+    for (let i = 0, j = arr.length - 1; i <= j; i++, j--) {
         if (arr[i] === val) return i;
         if (arr[j] === val) return j;
     }
@@ -86,59 +56,82 @@ function find(arr: Array<number>, val: number): number {
 }
 ```
 
-规格对函数的实现者来说非常有利，因为它们赋予了实现者自由修改实现的权限，而无需告知客户。规格还可以提高代码执行速度。我们将看到，规格可以排除函数可能被调用的某些状态。**限制输入**可能允许实现者跳过不再必要的昂贵检查，并使用更高效的实现。
+能否安全地用新实现替换旧实现而不引入 bug？判断**行为等价（behavioral equivalence）**的关键在于：**能否在不影响正确性的前提下用一方替换另一方**。
 
-契约充当客户和实现者之间的防火墙。它将客户与模块工作细节隔离开来；作为客户，如果您拥有模块的规格，则无需阅读模块的源代码。它也将实现者与模块使用细节隔离开来：作为实现者，您不必询问每个客户他们计划如何使用该模块。这道防火墙实现了解耦，允许模块代码和客户代码独立更改，只要更改符合规格——即各自遵守契约规定的义务。
+这两个实现不仅性能特征不同，在某些输入下的输出也不同：如果 `val` 在数组中出现多次，旧版总是返回最小下标，而新版可能返回最小或最大下标。但如果 `val` 在数组中**恰好只出现一次**，两个版本的输出完全相同。假如客户端原本就只在 `val` 唯一出现时调用它，那么对这些客户端而言两个实现就是等价的。
 
-## 4. 规格的结构
+**行为等价取决于“旁观者（即客户端）”的视角**。要确定何时允许替换实现，就必须有一份规格来明确宣告客户端可以依赖什么：
 
-从抽象的角度来看，一个函数的规格说明通常有以下几个部分组成：
+```text
+find(arr: Array<number>, val: number): number
+  requires: val occurs exactly once in arr
+  effects:  returns index i such that arr[i] = val
+```
 
-- 函数签名： 给出函数的名称、参数类型和返回类型
-- require 子句： 描述对参数的额外限制条件
-- effects 子句： 描述函数的返回值、可能抛出的异常，以及函数产生的其他影响
+其中 `requires` 子句规定合法调用必须满足的前提，`effects` 子句规定在合法调用下实现必须给出的行为。注意两段实现末尾都写了 `return -1`，但规格里只字未提 `-1`——因为规格只需描述合法调用下的行为；当 `find` 被合法调用时，`-1` 永远不会被执行到。
 
-这些部分合在一起，构成了函数的前置条件（precondition）和后置条件（postcondition）。
+::: example 阅读练习：规格时序与行为等价判断
 
-**前置条件** 是函数调用者（客户端）的责任。它描述了函数被调用时程序应处于的状态。前置条件的一部分是参数的数量和类型，这部分可以由 TypeScript 静态检查。 额外的条件可以写在 requires 子句中，例如：
+1. **规格建立的时机**：
+   以下 5 个动作：`S`（编写上述 `find` 规格）、`T`（编写测试套件）、`I1`（编写正向搜索实现）、`C`（他人编写调用 `find` 的客户端）、`I2`（编写双端搜索实现），最不容易出 bug 的顺序是 **`S, T, I1, C, I2`**。如果在编写客户端 `C` 之后才补写规格 `S`，那么客户端可能已经暗中依赖了“返回最小下标”等未写明的旧实现行为。
 
-- 缩小参数类型（如 $x \ge 0$的整数）
-- 参数之间的约束（如 val 在 arr 中恰好出现一次）
+2. **修改 `find` 未找到时的返回值**：
+   考虑两个实现：版本 A 未找到时 `return arr.length;`，版本 B 从后往前找且未找到时 `return -1;`。
+   - 若规格仍是“`val` 在 `arr` 中恰好出现一次”：**行为等价**（合法调用下两者的未找到分支均不会执行）。
+   - 若规格改为“`val` 在 `arr` 中则返回满足 `arr[i] === val` 的某个下标 `i`，否则返回一个不是合法数组下标的整数 `j`”：**依然行为等价**！因为 `arr.length` 和 `-1` 都不是合法数组下标，且当 `val` 多次出现时规格同样允许返回任意匹配下标。
+:::
 
-**后置条件** 是函数实现者（实现方）的责任。 TypeScript 可以静态检查后置条件的一部分，特别是返回类型。其他条件可以写在 effects 子句中，包括：
+## 为什么需要规格
 
-- 返回值与输入参数之间的关系
-- 哪些异常会被抛出，以及在什么情况下抛出
-- 哪些对象会被修改，以及如何修改
+`find` 示例揭示了规格如何同时服务于 **RFC（便于修改）** 和 **SFB（避免出错）**。程序中最棘手的 bug 往往源自两段代码在接口行为上的理解偏差：即使程序员脑子里各有“规格”，如果不白纸黑字写下来，团队成员就会各自假设不同的契约，出错后也很难界定故障归属（应当归责于哪段代码，而非指责个人）。
 
-一般而言，后置条件描述的是：在函数被调用后，假设前置条件在调用前成立，那么程序在函数执行完毕后的状态应当满足的条件。整个结构可以理解为一种逻辑蕴涵关系： **如果前置条件在调用时成立，那么后置条件在函数完成后必须成立。**
+1. **对客户端而言（ETU）**：规格就像贴在黑盒外面的标签，让你无需通读源码就能理解模块功能。例如比较左侧简洁的 `find` 规格与右侧双指针实现，阅读规格显然轻松得多。
+2. **对实现者而言（RFC & 性能）**：规格赋予了实现者在黑盒内部自由重构或优化实现的权利，无需通知任何客户端；同时，通过在前置条件中排除非法状态，实现者还能省去原本高昂的防御性检查，写出更高效的代码。
 
-如果在调用函数时，前置条件不成立，那么实现方就不再受后置条件的约束。此时函数的行为是未定义的：它可以做任何事情，包括永远不返回、抛出未在规格中说明的异常、返回任意结果，甚至随意修改对象。
+![规格契约作为客户端与实现者之间的防火墙解耦双方代码](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6102-lec4-firewall.svg)
+
+契约充当了客户端与实现者之间的**防火墙（firewall）**：它对客户端屏蔽模块内部实现细节（客户端无需看源码），也对实现者屏蔽调用方的具体用法（实现者无需逐一询问客户端意图）。双方只要各自履行契约义务，就能完全独立地演进。
+
+## 规格的结构
+
+从抽象层面看，函数规格由三部分组成：
+
+- **函数签名**：给出函数名、参数类型与返回值类型。
+- **`requires` 子句**：描述对参数的额外限制条件。
+- **`effects` 子句**：描述返回值、异常及其他副作用。
+
+它们共同构成函数的**前置条件（precondition）**和**后置条件（postcondition）**：
+
+::: definition 前置条件与后置条件的逻辑蕴涵
+- **前置条件（Precondition）**是**客户端**的义务，规定调用函数时程序必须满足的状态——既包含签名中的参数个数与静态类型，也包含 `requires` 中的额外约束（如参数值域收窄 $x \ge 0$、参数间关系 `val` 在 `arr` 中恰好出现一次）。
+- **后置条件（Postcondition）**是**实现者**的义务，规定若调用前前置条件成立，则函数结束时必须满足的状态——既包含签名中的静态返回类型，也包含 `effects` 中描述的返回值与输入的关系、抛出的异常以及对可变对象的修改。
+
+整个契约是一个**逻辑蕴涵（logical implication）**关系：**如果**调用时前置条件成立，**那么**函数完成时后置条件必须成立。
+:::
 
 ![前置条件由客户端保证、后置条件由实现保证的责任边界](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20250819065807250.png)
 
-## 5. TypeScript 的规格
+而如果在调用时**前置条件不成立**，实现者就**不再受后置条件任何约束**：此时函数行为完全未定义——它可以死循环不返回、抛出规格未提及的异常、返回任意结果，甚至随意修改传入对象。
 
-有些编程语言（尤其是 Eiffel）把前置条件和后置条件作为语言的基本组成部分，这些条件可以由运行时系统（甚至编译器）自动检查，从而强制执行客户端与实现方之间的“契约”。
+![当客户端违反前置条件时实现不再受后置条件约束](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6102-lec4-firewall-unsat.svg)
 
-TypeScript 没有做到这一点，但它的静态类型声明实际上已经成为函数前置条件和后置条件的一部分，并且这一部分可以由编译器自动检查和保证。至于契约中无法通过类型表达的部分，就必须写在函数前面的注释中， 并且依靠人来理解、检查和保证其正确性。
+::: example 阅读练习：逻辑蕴涵下的合法实现
+针对上文 `find(arr, val)`（前置条件：`val` 在 `arr` 中恰好出现一次）：
+1. 如果 `arr` 为空时返回 `0`、或抛出异常；如果 `val` 出现两次时抛出异常、甚至把 `arr` 全清零再抛异常；或者 `arr` 非空且不含 `val` 时随机改写一个元素再返回该下标——**全部都符合规格**！因为这些情况均违反了前置条件，规格不约束后续行为。
+2. 即使在实现中写了“`arr[0] === val` 时继续往后找并返回最大匹配下标”，当 `val` 只出现一次时它依然正确返回 `0`，而当 `val` 出现多次时前置条件已破坏，因此同样**合法**。
+3. 至于为什么实际工程中通常选择在 `arr` 为空时主动抛出异常而不是返回 `0`，依据的是上一讲的 **Fail Fast（尽早失败）** 原则。
+:::
 
-一种常见的约定（最初为 Java 设计，现在 TypeScript 和 JavaScript 也采用），是在函数前写一个文档注释（documentation comment），其中：
+## TypeScript 中的规格与 TypeDoc
 
-- 用 `@param` 子句描述参数；
-- 用 `@returns` 子句描述返回结果。
+少数语言（如 [Eiffel](http://en.wikipedia.org/wiki/Eiffel_(programming_language))）把前置条件和后置条件直接内建为编译器或运行时可自动检查的语言结构。TypeScript 虽未做到这一步，但它的**静态类型声明本身就是前置条件和后置条件中由编译器自动检查并强制执行的一部分**；而类型无法表达的契约内容，则必须写在函数上方的文档注释中，依靠人工阅读、检查与测试来保证。
 
-通常，前置条件尽量写在 `@param` 中，而后置条件写在 `@returns` 中。 例如，下面这样的函数规格：
+TypeScript/JavaScript 沿用了源自 Java 的 [TypeDoc 文档注释](https://typedoc.org/guides/doccomments/)约定：
 
-```ts
-find(arr: Array<number>, val: number): number
-requires:
-val occurs exactly once in arr
-effects:
-returns index i such that arr[i] = val
-```
+- 用 [`@param`](https://typedoc.org/tags/param/) 子句描述参数及其前置约束；
+- 用 [`@returns`](https://typedoc.org/tags/returns/) 子句描述返回值与后置承诺。
 
-可以用 TypeDoc 格式写成：
+例如上述 `find` 规格在 TypeDoc 中的标准写法为：
 
 ```ts
 /**
@@ -151,275 +144,246 @@ returns index i such that arr[i] = val
 function find(arr: Array<number>, val: number): number
 ```
 
-使用这种 TypeDoc 风格记录函数规格有两个好处：
+使用 TypeDoc 格式有两大好处：VS Code 会在调用处悬停提示中直接展示规格信息；同时可用 [TypeDoc](https://typedoc.org/) 工具一键生成 HTML API 文档。
 
-1. Visual Studio Code 等编辑器可以在调用代码时自动显示这些说明，帮助开发者理解函数的用途。
-2. 可以自动生成 HTML 格式的 API 文档，方便对外发布和维护。
+::: example 阅读练习：TypeDoc 写法纠错与条件归属
 
-函数规格可以讨论函数的参数和返回值，但绝不应该涉及函数的局部变量，或者函数体内部定义的辅助函数。你应该把实现细节对规格的读者“隐藏”起来。对于客户端来说，函数的实现就在防火墙后面，不可见。
+1. **辨识有问题的 TypeDoc 写法**：
+   ```ts
+   /*                                                               // 问题：必须用 /** 开头
+    * Check if a word is a palindrome.
+    * A palindrome is a sequence of characters
+    * that reads the same forwards and backwards.
+    * @param string word                                          // 问题：TypeDoc 不在 @param 中写类型
+    * @requires word contains only alphanumeric characters          // 问题：非标准 TypeDoc 标签
+    * @effects returns true if and only if word is a palindrome   // 问题：非标准 TypeDoc 标签
+    * @returns boolean                                            // 问题：只重复了返回类型，未说明含义
+    */
+   ```
+   标准写法应以 `/**` 开头，将前置约束并入 `@param word ...`，将后置承诺写入 `@returns true if and only if ...`。
 
-函数的源代码甚至可能对规格的读者不可见，因为 TypeDoc 工具只会从代码中提取注释并渲染成 HTML。这种分离是有益的：规格让客户端无需担心（或依赖）函数的实现细节，客户端只需遵循规格即可。
+2. **分析 `endGame` 规格各行的契约归属**：
+   ```ts
+   /**
+    * Find the winner of a standard 3x3 tic-tac-toe game.
+    * @param board   a completely-full board of 'X' or 'O', in row-major order
+    * @returns 'X' or 'O', or 'tie' if the board is a tie
+    */
+   function endGame(board: Array<Array<'X'|'O'>>): 'X'|'O'|'tie'
+   ```
+   - 函数签名 `function endGame(board: Array<Array<'X'|'O'>>): 'X'|'O'|'tie'`：**同时属于前置条件和后置条件**（参数类型限制了调用方，返回字面量联合类型限制了实现方）。
+   - `@param board ...`：**前置条件**。
+   - `@returns ...`：**后置条件**。
+   - 标题行 `Find the winner ...`：既包含对参数代表的棋盘语境预设，也概括了返回值目标（在具体化为 `@param`/`@returns` 前属于整体目的说明；而在 Python docstring 范例中，`def guess(secret_word, letters_guessed):` 限定了参数个数，属于前置条件，`secret_word: string, ...` 与 `letters_guessed: ...` 属于前置条件，`returns: ...` 属于后置条件）。
+:::
 
-## 6. 避免 Null
+### 规格可以谈论什么，不能谈论什么
 
-许多语言允许变量取特殊值，比如 Python 的 `None` 或 JavaScript/TypeScript 的 `null`，表示变量不指向任何对象。TypeScript 默认允许任何变量为 `null`，不论类型是什么：
+![规格防火墙屏蔽函数内部的局部变量与私有辅助函数](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6102-lec4-firewall-talk.svg)
+
+函数规格可以谈论**参数**和**返回值**，但**绝不能谈论函数体内的局部变量或内部私有辅助函数**。对于规格读者而言，实现代码隐藏在防火墙之后、完全不可见（TypeDoc 生成 HTML 文档时甚至根本不展示源码）。这种信息隐藏让客户端免于依赖实现细节，只对规格负责。
+
+## 避免 `null` 与区分空值
+
+### 避免使用 `null`
+
+许多语言允许变量取特殊值（如 Python 的 `None`、JS/TS 的 `null`）表示“不指向任何对象”。在默认（非严格）模式下，TypeScript 允许任何类型变量被赋值为 `null`，这在静态类型系统中是一个危险漏洞，因为 `null` 并不是合法的 `string` 或对象：
 
 ```ts
 let word: string = null;
+word.toLowerCase(); // 运行时抛出 TypeError
+word.length;        // 运行时抛出 TypeError
 ```
 
-这在静态类型系统中是一个漏洞，因为 `null` 并不是真正的字符串值。你无法调用它的方法或访问它的属性：
+即使数组本身非 `null`，内部元素也可能是 `null`：
 
-```ts
-word.toLowerCase() // 会抛出 TypeError
-word.length        // 会抛出 TypeError
-```
-
-特别要注意的是，`null` 与空字符串 `""` 或空数组 `[ ]` 不同。空字符串或空数组可以调用方法，访问属性，并且长度为 0；而指向 `null` 的变量无法访问长度，会抛出 TypeError。
-
-数组可能非 null，但内部元素为 null，例如：
+![数组本身非 null 但内部元素索引 0 指向 null 的快照图](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6102-lec4-contain-null.svg)
 
 ```ts
 let words: Array<string> = [ null ];
 ```
 
-这些 null 元素在使用时很可能引发错误。因此 null 值是不安全的。好的编程实践会尽量避免 null。一般约定：除非规格明确说明，否则函数的参数和返回值中不允许 null。
+由于 `null` 极易引发运行时崩溃，**除非规格显式允许，否则参数、返回值以及集合元素一律隐式禁止为 `null`**。当 TypeScript 开启 [`strictNullChecks`](https://www.typescriptlang.org/tsconfig#strictNullChecks)（6.102 课程默认开启）时，编译器会在编译期静态拦截上述 `null` 赋值错误。若确实需要允许 `null`，必须在类型中显式写出联合类型（如 `string | null`），但应极力避免。
 
-- 每个函数对对象或数组类型的参数都有一个隐式前置条件：它们及其集合元素必须非 null。
-- 每个返回对象或数组类型的函数都有一个隐式后置条件：返回值及其集合元素必须非 null。
+Google 在其核心 Java 库 [Guava 的 `null` 使用规范](https://github.com/google/guava/wiki/UsingAndAvoidingNullExplained)中指出：约 95% 的集合本就不应允许 `null`，让其尽早失败比静默容忍 `null` 更有帮助；而且 `null` 语义极其含糊（例如旧式 `Map.get(key)` 返回 `null` 既可能表示值本身就是 `null`，也可能表示键不存在）。
 
-当 TypeScript 开启严格 null 检查时（如 6.102 配置），静态类型检查器会保证：
+### 区分 `null` 与“空值（Emptiness）”
 
-```ts
-let word: string = null;  // 开启严格检查会报错
-let words: Array<string> = [ null ]; // 开启严格检查会报错
-```
+不要混淆 `null` 和**空值**：在 Python 中，`None` 与 `""`、`[]`、`{}` 截然不同——空对象只是恰好包含 0 个元素的**合法对象**，可以正常执行其类型上的全部操作（如 `len("") === 0`、`"" + "a" === "a"`），而 `len(None)` 会直接报错。
 
-如果函数允许参数或返回值为 null，需要显式声明类型，例如 `string|null`。但这种情况应尽量少用。
+TypeScript 同理：`null` 不是合法字符串或数组，但 `""` 和 `[]` 是完全合法的值。因此，**除非规格显式禁止，空值总是允许作为参数或返回值**。
 
-Google 在 Guava 项目中也有类似讨论：随意使用 null 会导致各种各样的 bug。研究发现，大约 95% 的集合不应包含 null 值，而让这些集合快速失败（fail fast）比默默接受 null 对开发者更有帮助。
+::: example 阅读练习：空集合全称命题、区间记法与空集折叠
 
-此外，null 含义模糊。例如 Java 的 `Map.get(key)` 返回 null 可能表示该 key 对应的值是 null，也可能表示 map 中没有这个 key。null 可以表示失败，也可以表示成功，几乎什么都可能。使用非 null 的方式能让含义更清晰。
+1. **空数组的“真空真（Vacuous truth）”**：
+   对于 `computeSomething(array: Array<string>): string`：
+   - 传入 `[]`（空数组）：因为其中没有任何元素，所有形如“数组中每个字符串都满足……”的全称前置条件**全部在逻辑上真空成立**，因此 `[]` 满足全部四个前置条件（全大写、非零长度、Athena 用户名、`array[i].toUpperCase() === array[i]`）！
+   - 传入 `[""]`（含一个空字符串的数组）：满足“只含大写字母”和“`array[i].toUpperCase() === array[i]`”，但不满足“非零长度”和“Athena 用户名”。
+   - 传入 `[null]`：违反了未声明允许 `null` 时的隐式非空前置条件，全部不允许。
 
-## 7. 区分 Null 和空值
+2. **区间记法与隐含范围**：
+   若规格 `oddsInRange(a: number, b: number): Set<number>` 声明返回满足 $x \in [a, b)$ 的奇数集合，那么 **`a` 和 `b` 可以是任意数字**——并没有隐含 $a < b$ 或 $a \le b$ 的前置条件，因为当 $a \ge b$ 时，半开区间 $[a, b)$ 自然就是空集 $\emptyset$。
 
-在 Python 中，`None` 不同于空字符串 `""`、空数组 `[ ]` 或空字典 `{ }`。空对象只是没有元素，但仍然是合法对象，可以使用其类型允许的所有操作。例如：
+3. **空集合 / 空列表上的二元聚合（幺元）**：
+   - 空数字集合之和：**`0`**
+   - 空数字集合之积：**`1`**
+   - 空布尔集合之逻辑与（AND）：**`true`**
+   - 空布尔集合之逻辑或（OR）：**`false`**
+   - 空字符串集合之拼接：**`""`**
+   - 空集合列表之并集：**`{}`（空集）**
+:::
 
-```python
-len("")  # 返回 0
-"" + "a" # 返回 "a"
-```
+## 测试与规格
 
-而对 `None` 使用相同操作会报错：
+无论黑盒测试还是白盒（玻璃盒）测试，**所有测试用例都必须严格遵守规格**。即便你的实现提供了比规格更强的保证，或者在规格未定义的输入上有特定行为，测试套件也绝不能依赖这些未承诺的细节。
 
-```python
-len(None)   # 报错
-None + "a"  # 报错
-```
+例如在如下弱后置条件的 `find` 规格中：
 
-同样的概念也适用于 TypeScript：`null` 不是有效的字符串、数组、Map 或其他对象；但空字符串 `""` 和空数组 `[ ]` 是有效值。
-
-因此，除非规格明确禁止，空值总是允许作为参数或返回值。
-
-## 8. 测试与规格
-
-在测试中，我们区分黑箱测试（black box tests）和玻璃箱测试（glass box tests）：
-
-- **黑箱测试**只根据函数的规格来选择测试用例，不依赖实现细节。
-- **玻璃箱测试**则会参考具体实现来选择测试用例，但仍然必须遵循规格。
-
-即使是玻璃箱测试，也不能依赖实现的额外行为或未定义行为。测试用例必须正确，遵守规格，就像任何其他客户端一样。
-
-例如，考虑下面这个 `find` 函数的规格：
-
-```ts
+```text
 find(arr: Array<number>, val: number): number
-requires:
-val occurs in arr
-effects:
-returns index i such that arr[i] = val
+  requires: val occurs in arr
+  effects:  returns index i such that arr[i] = val
 ```
 
-这个规格要求 `val` 必须存在于数组中（强前置条件），但对返回哪个索引没有规定（弱后置条件）。即使你的实现总是返回最小索引，测试用例也不能假设这一点：
+即使当前实现总是返回最小下标 `0`，测试用例也不能写死断言 `i === 0`，而只能验证规格承诺的性质：
 
 ```ts
-let array: Array = [7, 7, 7];
-let i = find(array, 7);
-assert.strictEqual(i, 0);  // 错误：假设了规格未承诺的行为
-assert.strictEqual(array[i], 7);  // 正确
+const array: Array<number> = [7, 7, 7];
+const i = find(array, 7);
+assert.strictEqual(i, 0);        // 错误：依赖了规格未承诺的细节
+assert.strictEqual(array[i], 7); // 正确：严格依据后置条件断言
 ```
 
-同样，即使实现会在找不到 `val` 时抛出异常，测试也不能假设这种行为，因为调用时不能违反前置条件。
+同样，测试用例也不能调用违反前置条件的输入去测试“是否抛出异常”——因为前置条件被破坏时规格允许任意行为。如果希望把“非法输入应报错”纳入测试，就应当修改规格：移除该前置条件，并在后置条件中明确规定应抛出的异常或特殊返回值。
 
-**玻璃箱测试的意义**在于找出能覆盖实现不同部分的新测试用例，但断言必须以规格为依据，而不是依赖实现细节。
+### 单元测试与集成测试的规格隔离
 
-### 测试单元
+回顾搜索引擎案例（`load` 读文件、`extract` 分词、`index` 建索引）：一个函数的单元测试只应针对它自己的规格，不应因为另一个函数违背了规格而失败（例如测试 `extract()` 时不应调用 `load()`）；而集成测试则负责检验多个函数的规格之间是否兼容。仅靠集成测试无法替代系统的单元测试，因为 `index()` 只会用 `load()` 可能产出的文本去调用 `extract()`，很容易漏掉 `extract()` 输入空间的其他分区。
 
-以搜索引擎的例子为例：
-
+::: example 阅读练习：为 `gcd` 补写规格与测试边界
 ```ts
-/** 
- * @returns 返回文件内容
- */
-function load(filename: string): string { ... }
-
-/** 
- * @returns 返回字符串 s 中的单词数组，单词定义为连续的非空白非标点字符
- */
-function extract(s: string): Array<string> { ... }
-
-/**
- * @returns 返回一个索引 Map，将单词映射到包含该单词的文件名集合
- */
-function index(filenames: Set<string>): Map<string, Set<string>>  {
-    ...
-    for (let file of files) {
-        let doc = load(file);
-        let words = extract(doc);
-        ...
+function gcd(a: number, b: number): number {
+    if (a > b) {
+        return gcd(a - b, b);
+    } else if (b > a) {
+        return gcd(a, b - a);
     }
-    ...
+    return a;
 }
 ```
+1. **Alice 应在前置条件中写入什么？**
+   应写入 `a > 0`、`b > 0` 以及 `a and b are integers`（否则传入负数、0 或小数时递归会陷入死循环）；不需要写 `gcd(a, b) > 0`（循环定义，且是后置性质而非独立前提）。
+2. **Bob 的测试策略**：
+   若 Alice 在前置条件中加入了 `a > 0`，Bob **不应**测试负数 `a`（违反前置条件）；若 Alice 未加入 `a > 0`，Bob **应当**测试负数 `a` 以暴露该实现缺陷。
+:::
 
-单元测试（unit testing）强调独立测试程序模块，每个测试只关注单个规格。一个函数的单元测试不应因为其他函数未满足规格而失败。例如，测试 `extract()` 时不应依赖 `load()` 的实现。
+## 可变函数的规格
 
-良好的集成测试（integration tests）会确保不同函数的规格兼容，但不能替代系统设计的单元测试。例如，如果只通过 `index()` 测试 `extract()`，只能覆盖 `load()` 输出可能产生的输入空间，而可能遗漏其他情况。
-
-### 所有测试必须遵循规格
-
-不能测试前置条件被违反时的行为，例如不能检查函数在非法输入下是否“快速失败”，因为测试必须遵循规格。如果前置条件可以合理检查，有时可以修改规格：去掉前置条件，把行为定义到后置条件中（如使用异常或特殊返回值）。
-
-## 9. 可变函数的规格
-
-前面讨论了可变对象与不可变对象，但规格示例中还未说明如何描述副作用（对可变对象或输入/输出状态的修改）。例如，可变函数 `addAll` 的规格：
+如何在规格中描述对可变对象或 I/O 状态的副作用？看一个修改传入数组的函数 `addAll`：
 
 ```text
 addAll(array1: Array<string>, array2: Array<string>): boolean
-requires:
-array1 和 array2 不是同一个对象
-effects:
-将 array2 的元素添加到 array1 末尾，如果 array1 被修改则返回 true
+  requires: array1 and array2 are not the same object
+  effects:  modifies array1 by adding the elements of array2 to the end of it,
+            and returns true if and only if array1 changed as a result of call
 ```
 
-- 后置条件描述了 `array1` 的修改方式和返回值判断。
-- 前置条件确保 `array1` 不能等于 `array2`，否则行为未定义（可能无限循环或内存错误），规格允许这种结果。
+1. **后置条件**同时约束两件事：`array1` 如何被修改，以及返回值何时为 `true`。
+2. **前置条件**要求 `array1 !== array2`（不允许传入别名引用同一个数组）。原因显而易见：简单实现会一边从 `array2` 逐个读元素，一边 `push` 到 `array1` 末尾；若两者是同一个数组对象，遍历永远追不上增长，最终陷入死循环或耗尽内存——因为违反了前置条件，规格允许这种结果。
 
-另一个可变函数示例：
+![addAll 传入同一数组别名时不断自我追加导致无限循环的快照图过程 1](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6102-lec4-addall1.svg)
 
-```text
-sort(array: Array<string>): void
-requires:
-无
-effects:
-将数组排序，使得 array[i] ≤ array[j] 对于所有 0 ≤ i < j < array.length
-```
+![addAll 传入同一数组别名时不断自我追加导致无限循环的快照图过程 2](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6102-lec4-addall2.svg)
 
-非可变函数示例：
+![addAll 传入同一数组别名时无限增长的快照图示意图](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/6102-lec4-addall-infinitum.svg)
 
-```text
-toLowerCase(array: Array<string>): Array<string>
-requires:
-无
-effects:
-返回新数组 t，t[i] = array[i].toLowerCase()
-```
+对比另外两个数组函数：
 
-默认情况下，函数不允许修改输入对象，除非规格明确说明。`toLowerCase` 的规格没有提到修改输入，因此假定不修改。
-
-在 TypeDoc 中，修改参数的副作用可以在对应的 `@param` 注释中说明：
-
-```ts
-/**
- * 对数组进行排序。
- * @param array - 会被修改为排序后的顺序，使得
- *     array[i] ≤ array[j] 对于所有 0 ≤ i < j < array.length。
- */
-function sort(array: Array<string>): void { ... }
-```
+- **显式修改参数（`sort`）**：
+  ```ts
+  /**
+   * Sorts an array.
+   * @param array - mutated into sorted order, so that
+   *     array[i] ≤ array[j] for all 0 ≤ i < j < array.length.
+   */
+  function sort(array: Array<string>): void { ... }
+  ```
+- **不修改参数（`toLowerCase`）**：
+  ```text
+  toLowerCase(array: Array<string>): Array<string>
+    requires: nothing
+    effects:  returns a new array t, with same length as array,
+              where t[i] = array[i].toLowerCase()
+  ```
 
 ![可变 sort 操作的规格、实现与测试关系](https://tc-1258979383.cos.ap-guangzhou.myqcloud.com/image-20251020235512991.png)
 
-## 10. 异常
+::: theorem 默认禁止无声明的副作用
+正如未声明时默认禁止 `null` 一样，**除非规格的后置条件（或 `@param` 注释）明确说明会修改输入对象，否则默认禁止一切对输入参数的变更**。因此 `toLowerCase` 的调用方可以放心假设原数组 `array` 保持不变。
+:::
 
-现在我们已经开始编写规格说明，并考虑函数的使用者该如何使用函数了，那么就该讨论一下如何安全、清晰地处理异常情况。因为异常（exception）是函数的一种可能输出，所以在必要时应当在函数的后置条件中描述它。可以在文档注释中用`@throws` 来记录异常。下面讲解何时应该在规格说明中写异常，何时不该写。
+::: example 阅读练习：依据规格评审 `min_value` 实现
+已知规格：`min_value(array: Array<number>): number`，要求 `array.length > 0`，返回 `array` 中的最小值。在代码审查中：
+- “该实现违背了规格，因为它花了 $O(n \log n)$ 时间而非 $O(n)$”：**不成立**（规格未约束时间复杂度）。
+- “该实现违背了规格，因为它原地对 `array` 排了序”：**成立**（规格未允许修改输入数组）。
+- “该实现违背了规格，因为空数组时它返回了 0”：**不成立**（空数组违反了 `array.length > 0` 前置条件）。
+:::
 
-### 用于标识程序错误的异常
+## 异常（Exceptions）
 
-在 Python 或 TypeScript 编程中，你可能已经见过一些异常，例如：
+异常（exception）是函数可能产生的一种输出，必要时应使用 TypeDoc 的 [`@throws`](https://typedoc.org/tags/throws/) 标签在后置条件中说明。但并非所有异常都该写入规格，必须区分两类用途：
 
-- `IndexError`：当访问数组索引 `array[i]` 超出范围时抛出
-- `KeyError`：当在字典中查找一个不存在的键 `dict[key]` 时抛出
-- `TypeError`：表示动态类型错误，例如尝试在 `None` 上调用方法
+### 1. 用于标识程序 bug 的异常（不写入规格）
 
-在 TypeScript 中，也有 `TypeError` 来表示动态类型错误，但大多数动态错误是通过通用的 `Error` 类来表示的。
+例如 Python 的 `IndexError`、`KeyError`、`TypeError`，以及 TypeScript 中的 `TypeError` 或通用 `Error`。这类异常意味着客户端或实现本身存在 bug。它们**不属于函数的后置条件，不应出现在 `@throws` 中**——参数类型本身已是前置条件，若调用方设法绕过类型传入非法值，实现完全有权直接抛出 `TypeError` 而无需在规格中提前预告。
 
-这些异常通常意味着程序中存在 bug —— 无论是客户端代码还是函数实现中的错误。 当异常被抛出时，其显示的信息通常有助于你定位和修复错误。
+### 2. 用于表示可预期失败的异常（写入 `@throws`）
 
-这类**用于标识错误的异常不属于函数的后置条件**，因此**不应该写在 `@throws` 中**。例如，`TypeError` 一般不应该出现在规格说明里。
-
-函数参数的类型属于**前置条件**（precondition）的一部分——也就是说，如果客户端违反了类型要求（比如传入 `null`），函数可以抛出 `TypeError` 而无需在规格里提前说明。
-
-举个例子，下面这个函数的规格中不会提及 `TypeError`：
-
-```ts
-/**
- * @param array 要转换为小写的字符串数组
- * @returns 新的数组 t，长度与 array 相同，
- *          对于所有合法索引 i，t[i] 是 array[i] 的小写形式
- */
-function toLowerCase(array: Array<string>): Array<string>
-```
-
-### 用于表示可预期失败的异常
-
-异常并不仅仅用于标识 bug，它们也可以用来表示**可预期的失败情况**，
- 让调用者能够捕获这些异常并作出相应处理。
-
-当异常用于这种**预期失败**的情况时，就应该用 `@throws` 来记录：
- 说明在什么条件下会发生这种失败。
-
-例如：
+当异常用来通知调用方“一种可以预期的失败情况”（调用方可用 `try...catch` 捕获并恢复）时，**必须用 `@throws` 明确记录触发条件**。例如：
 
 ```ts
 /**
- * 计算整数平方根。
- * @param x 要求平方根的整数
- * @returns x 的平方根
- * @throws NotPerfectSquareError 如果 x 不是完全平方数
+ * Compute the integer square root.
+ * @param x integer value to take square root of
+ * @returns square root of x
+ * @throws NotPerfectSquareError if x is not a perfect square
  */
 function integerSquareRoot(x: number): number
 ```
 
-另一个例子是改进版的 `addAll` 规格：
+同理，我们也可以移除 `addAll` 的前置条件 `array1 !== array2`，把它转化为后置条件里的明确异常承诺；这样一来，即使客户端意外传入了同一个数组的两个别名，函数的行为也从“未定义（可能死循环）”转变为“确定地抛出 `AliasingError`”，大大降低了排查难度：
 
 ```ts
 /**
- * 如果 array1 !== array2，则将 array2 的所有元素添加到 array1 的末尾。
- * @returns 如果 array1 发生改变则返回 true
- * @throws AliasingError 如果 array1 === array2
+ * If array1 !== array2, adds the elements of array2 to the end of array1.
+ * @returns true if array1 changed as a result
+ * @throws AliasingError if array1 === array2
  */
 function addAll(array1: Array<string>, array2: Array<string>): boolean
 ```
 
-在原先的 `addAll` 规格中， `array1 !== array2` 被写成一个**前置条件**： 也就是说，函数的行为在违反该条件时是未定义的。
+对比两个版本的契约变化可以看出，用 `@throws` 取代脆弱的前置条件相当于把防御责任从客户端收归函数自身，使接口更健壮；不过同时也要注意，如果 `try...catch` 的包裹范围过大，异常同样可能掩盖本应继续处理的正常逻辑。
 
-而在这个新版本中，前置条件被移除，取而代之的是一个更完整的后置条件—— 当两个数组是不同对象时（`adds the elements...` 以及 `@returns` 说明）函数有正常行为； 当两个数组是同一个对象时，则通过 `@throws` 明确说明函数会抛出异常。
+::: example 阅读练习：异常捕获位置过粗的风险
+```ts
+function analyzeThings(): void {
+    try {
+        for (const t of allTheThings) {
+            analyzeOneThing(t);
+        }
+    } catch (e) {
+        return;
+    }
+}
+```
+若 `analyzeOneThing` 对某个元素抛出 `AnalysisError`，外层的 `try...catch` 会直接中断整个 `for` 循环并返回：程序**不会崩溃也不会显示任何报错**，而且**后续剩余的 `Thing` 对象将全部被跳过而得不到处理**。
+:::
 
-## 11. 特殊结果
+## 特殊结果与联合类型（Special Results）
 
-当调用者无法处理问题（例如传入非法输入，这通常意味着调用者或其上层代码存在 bug）时，最合适的做法是抛出异常（exception）。
+异常最适合报告调用方通常无力处理的问题（例如调用方违约导致程序 bug）。但对于**调用方理应准备处理并响应的特殊结果**，不同语言有不同哲学：Java 提供了受检异常（checked exceptions），编译器强制调用方必须 `catch` 或继续向上声明 `throws`；而 **TypeScript 对异常没有任何静态检查**——如果忘记 `try...catch`，程序就会在遇到普通异常输入（如用户输入非法格式）时直接崩溃。
 
-对于那些调用者**应该准备好去处理的特殊或异常结果**，不同编程语言有不同的设计。
-
-在 Java 中，函数实现者可以声明某个函数会抛出异常，编译器会强制要求调用者处理这些异常：要么用 `try...catch` 捕获；要么在自己的函数上继续声明 `throws`。
- 如果两者都没有做，编译时会报错。
-
-但 **TypeScript 没有这样的静态检查机制**。这意味着，如果你用异常去表达“特殊结果”，很容易引发 bug。
-
-例如，我们有一个 `integerSquareRoot` 函数（计算整数平方根），如果输入不是完全平方数，它会抛出 `NotPerfectSquareError`。假设我们从文件或用户输入中读取数据，而忘记用 try...catch 去捕获异常，那么程序在遇到非法输入时会直接崩溃，而不是输出提示信息。 TypeScript 缺乏静态检查，让这种错误在编译期无法发现。
-
-一种更好的方式是使用联合类型来表达“特殊情况”的返回值。
+在 TypeScript 中，更好的替代方案是使用**[联合类型（union type）](https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#union-types)**返回特殊结果：
 
 ```ts
 /**
@@ -427,106 +391,84 @@ function addAll(array1: Array<string>, array2: Array<string>): boolean
  * @param x integer value to take square root of
  * @returns square root of x if x is a perfect square, undefined otherwise
  */
-function integerSquareRoot(x: number): number|undefined
+function integerSquareRoot(x: number): number | undefined
 ```
 
-`undefined` 与 `null` 类似，在 JavaScript 中，声明但未初始化的变量值是 `undefined`。 如果不开启严格空值检查（strict null checking），任意变量都可能是 `undefined` 或 `null`。 但开启严格检查后，两者都会被排除。
-
-通常， `null` 表示“这是一个空值（no value）”，应该尽量避免。`undefined` 表示“这里没有值（no value here at all）”，在严格模式下可以用它表示“特殊情况的结果”
-
-类型系统如何防止遗漏处理？ TypeScript 会在静态检查时强制你考虑返回值可能是 `undefined` 的情况：
+按惯例，`null` 表示“一个空对象引用”，应始终避免；而 `undefined` 表示“此处无值”，在开启严格空值检查后专门用来在联合类型中表达特殊返回结果。这样一来，如果调用方忘记处理 `undefined` 的可能，编译器会立刻报静态错误：
 
 ```ts
-let twice = integerSquareRoot(input) * 2; // 静态错误
-if (integerSquareRoot(input) > 4) { ... } // 静态错误
+let twice = integerSquareRoot(input) * 2;  // 静态错误
+if (integerSquareRoot(input) > 4) { ... }  // 静态错误
 ```
 
-正确的使用方式，你需要在调用后显式检查返回值是否为 `undefined`：
+（不过仍需留心 `console.log(integerSquareRoot(5))` 这类接受任意类型的函数不会报错。）客户端正确处理方式包括：
+
+1. **条件分支收窄类型**：
+   ```ts
+   const root = integerSquareRoot(input); // 类型为 number | undefined
+   if (root === undefined) {
+       // 此分支中 root 类型收窄为 undefined
+       ...
+   } else {
+       // 此分支中 root 类型收窄为 number
+       const twice = root * 2;
+   }
+   ```
+2. **使用断言或空值合并操作符 [`??`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Nullish_coalescing)**（确信返回 `undefined` 代表程序 bug 时）：
+   ```ts
+   const root = integerSquareRoot(input) ?? assert.fail('root is undefined');
+   // root 此处类型直接收窄为 number
+   const twice = root * 2;
+   ```
+
+### 缺失的 `Map` 键与越界数组下标
+
+这种差异也体现在内置集合中：Python 查询不存在的字典键会抛出 `KeyError`，而 TypeScript `Map<K, V>.get()` 返回 `V | undefined`。
+
+但数组下标却存在一个默认漏洞：
 
 ```ts
-let root = integerSquareRoot(input); // root 的类型是 number | undefined
-if (root === undefined) {
-    // 在这个分支中，TypeScript 知道 root 的类型是 undefined
-    ...
-} else {
-    // 在这个分支中，TypeScript 知道 root 的类型是 number
-    let twice = root * 2; // 现在合法
-    ...
-}
-```
-
-如果你确定“返回 undefined”表示程序出现 bug，可以直接用断言：
-
-```ts
-let root = integerSquareRoot(input);
-assert(root !== undefined); // 若通过此断言，则 root 一定是 number
-let twice = root * 2; // 合法
-```
-
-或者更简洁地用空值合并操作符
-
-```ts
-let root = integerSquareRoot(input) ?? assert.fail('root is undefined');
-// root 类型现在就是 number
-let twice = root * 2;
-```
-
-### 缺失的 Map  键
-
-在 python 中
-
-```python
-zoo = { 'Tim': 'beaver' }
-zoo['Tim']     # => 'beaver'
-zoo['Bao Bao'] # => raises KeyError: 'Bao Bao'
-```
-
-但在 TypeScript 中：
-
-```ts
-const zoo = new Map([['Tim', 'beaver']]);
-zoo.get('Tim');     // => 'beaver'
-zoo.get('Bao Bao'); // => undefined
-```
-
-在 Python 中，postcondition（后置条件）声明会抛出异常；在 TypeScript 中，`Map<V>` 的 `get()` 方法返回类型是 `V | undefined`
-
-### 非法数组索引
-
-```ts
-const zoo = [ 'Tim' ];
+const zoo = ['Tim'];
 for (let i = 0; i <= 1; i++) {
-  let name: string = zoo[i];
-  console.log(`Hello, ${name}!`);
+    const name: string = zoo[i]; // 默认不会报静态错误！
+    console.log(`Hello, ${name}!`); // 第二次打印 Hello, undefined!
 }
-// 输出：
-// Hello, Tim!
-// Hello, undefined!
 ```
 
-`zoo[i]` 的类型可能是 `undefined`，但 TypeScript 却允许赋值给 `string` 类型的变量。 这是因为默认情况下，TypeScript **不会检查数组索引越界**。
+默认配置下 TypeScript 假定 `zoo[i]` 总是 `string`，不检查越界返回 `undefined` 的风险；只有开启编译选项 **`noUncheckedIndexedAccess`** 后，`zoo[i]` 的类型才会变成 `string | undefined`，迫使开发者检查边界或优先用 `for...of` 避免直接索引（课程后续作业将启用该选项；另一类产生 `undefined` 的稀疏数组也应始终避免）。
 
-要修复这种漏洞，可以开启编译选项 `noUncheckedIndexedAccess`，这样 `zoo[i]` 的返回类型就会自动变成 `string | undefined`。 此选项在 6.102 课程中目前是关闭的，但之后会开启。启用后，你就必须在代码中显式检查索引是否合法，或者避免直接使用下标访问。
+## 模块与模块化规格（Modules）
 
-## 12. 模块
+除了函数级规格，TypeScript/JavaScript 和 Python 也支持更高一级的语言机制——**模块（module）**（注意区分这里语言机制层面的“模块”与广义计算机科学中的“模块”概念，二者兼容但语境不同）。
 
-本节主要讲的是函数的规格说明，但在 TypeScript/JavaScript 和 Python（以及许多其他语言）中，还存在比函数更高一级的抽象——**模块（module）**，模块允许我们把一组相关的函数组织在一起。
+在现代 TypeScript/JavaScript 中，**每个文件就是一个模块**：模块通过 `export` 导出函数、常量或自定义类型，客户端通过 `import` 引入所需成员。**一个模块的规格就是它所有导出成员规格的集合**；未导出的函数和变量属于模块私有实现细节，客户端无法访问也绝不应依赖它们，因此不属于模块规格。Python 模块机制类似，只是不写 `export`，而是借助下划线前缀 `_` 约定与 [`__all__`](https://docs.python.org/3/tutorial/modules.html#importing-from-a-package) 控制导出边界。
 
-要注意，这里“模块”一词在编程语言中的用法，与计算机科学中“模块”这个更广泛的概念有些命名冲突。在计算机科学的一般意义上，模块可以是函数、类、库等代码单元。 而在 Python 和 TypeScript/JavaScript 中，“模块”是语言层面的特定机制。不过，Python 和 TS/JS 中的模块依然符合“模块”这一广义概念。
+## 规格如何支撑三大软件质量目标
 
-在现代 TypeScript/JavaScript 中，**每一个文件就是一个模块**。一个模块可以通过 `export` 关键字导出特定的函数、常量或自定义类型。
+::: example 阅读练习：综合检验 `scrabble` 规格与实现
+```ts
+/**
+ * @param tiles     a string of 7 uppercase letters.
+ * @param crossings contains only uppercase letters, without duplicates.
+ * @returns an array of words where each word can be made by taking
+ *          letters from tiles and at most 1 letter from crossings.
+ */
+function scrabble(tiles: string, crossings: string): Array<string> {
+    if (tiles.length !== 7) { throw new Error("tiles must have length 7"); }
+    return [];
+}
+```
+- **前置条件**：`tiles` 和 `crossings` 类型为 `string`、`tiles` 长度为 7、`tiles` 只含大写字母、`crossings` 只含不重复大写字母。
+- **后置条件**：返回类型为 `Array<string>`、满足返回单词构造规则。
+- **TypeScript 静态检查的部分**：函数接受两个 `string` 参数并返回一个 `Array<string>`（字母大小写、长度 7、是否重复及运行期抛出 `Error` 均无法静态检查）。
+- **该实现是否满足规格？** **不满足**——虽然在 `tiles.length !== 7` 时抛出 `Error` 并不违反规格（此时违反前置条件），但对于合法输入它总是返回 `[]`，即使存在可拼出的合法单词也不返回。
+:::
 
-模块的使用者必须通过 `import` 从该模块导入所需内容。 导入时可以选择：
+规格在实现者与客户端之间建立起清晰的契约防火墙，对三大质量目标的支撑如下：
 
-- 仅导入特定函数；
-- 或导入模块导出的全部内容。
-
-一个模块的规格说明（specification）是它所有导出成员（函数、常量、自定义类型等）的规格说明的集合。而未导出的函数和变量是模块实现内部的私有内容，就像函数体内部的局部变量或辅助函数一样。 它们不属于模块规格的一部分，因为外部使用者（客户端）无法访问或依赖这些内部内容。
-
-Python 的模块机制也类似，只不过：
-
-- Python 没有显式的 `export` 声明；
-- 模块导出的内容通过**命名约定**（例如以下划线 `_` 开头的名称被视为内部实现）或特殊变量 `__all__` 来控制。
+- **避免出错（Safe from bugs）**：明确记录双方依赖的假设，消除接口沟通歧义；配合静态类型与异常机制把部分契约交由机器检查，进一步减少缺陷。
+- **易于理解（Easy to understand）**：简明精确的规格比阅读实现代码容易得多，节省调用者的理解成本。
+- **便于修改（Ready for change）**：只要继续遵守契约，模块内部实现与客户端代码可以彼此完全独立地重构和演化。
 
 ::: insight
 规格本质上是在分配责任：前置条件由客户端保证，后置条件由实现保证。把一个条件放错一侧会直接改变 API 的可用性和实现成本；因此设计规格时应先问“谁最有能力可靠地检查并处理这个条件”，而不是照着当前代码描述一遍。
