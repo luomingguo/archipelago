@@ -1,5 +1,5 @@
 # Archipelago
-[自建站点](https://notes.lobomiao.uk) · [GitHub Pages 镜像](https://luomingguo.github.io/archipelago/)
+[在线阅读](https://luomingguo.github.io/archipelago/) · [English](README.md)
 ## 项目定位
 Archipelago（群岛）起源于个人公开课学习笔记，但目标不只是按课程陈列文件。项目希望保留课程脉络的同时，通过领域、课程、讲义、概念和内部链接组织内容，让读者能回答三个问题：这篇在讲什么、需要先读什么、接下来可以读什么——不同学科是各自独立的岛屿，内部链接和知识关系则是连接它们的航线。
 
@@ -74,9 +74,3 @@ npm run site:verify
 - 自建部署采用版本目录和原子软链切换，失败不会覆盖当前线上版本。
 
 详细的发布、回滚和服务器结构见 [`deploy/README.md`](deploy/README.md)。
-
-## English
-
-Archipelago is a Chinese-first knowledge base built from personal study notes, code examples, and exercises for MIT open courses and open-source systems. It is currently anchored in MIT EECS coursework, with other disciplines (psychology, management science) scaffolded for future growth. Markdown remains the single source of truth; an Astro frontend turns it into a searchable, responsive reading experience, while an optional RAG service provides source-grounded question answering on the self-hosted site.
-
-This is an independent personal project and is not affiliated with or endorsed by MIT.
